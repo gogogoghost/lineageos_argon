@@ -66,6 +66,15 @@
 	reg = <0x0 0x87c00000 0x0 0x00400000>;
 };
 
+/* Stock MSM8905 uses a dynamic 3 MiB rmtfs shared memory region. */
+&{/soc/qcom,rmtfs_sharedmem@87c00000} {
+	reg = <0x0 0x300000>;
+};
+
+&{/soc} {
+	/delete-node/ qcom,oembackup_sharedmem@0;
+};
+
 &modem_adsp_mem {
 	reg = <0x0 0x88000000 0x0 0x05500000>;
 };

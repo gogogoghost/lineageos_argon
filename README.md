@@ -17,12 +17,8 @@
 
 ## 当前进度摘要
 
-- **已跑通**：Linux `4.9.112-argon` 启动、LineageOS 15.1 开机、240×320 `gc9305` SPI 显示与开机动画、Adreno 304 EGL/Gralloc、`prima` Wi-Fi (`wlan.ko`)、蓝牙 (`bt_smd`)、电池驱动 (`argon-battery`)、背光/手电筒/震动、物理按键、相机预览（`ArgonCameraTest` 30fps 流）、Modem PIL (`subsys2 ONLINE`)。
-- **已编译并待联调**：
-  - QDSP6v2 APRv3 / `adsp-loader` / `msm_audio_ion` / `voice_svc`（`drivers/soc/qcom/qdsp6v2/`）
-  - PM8909 WCD 编解码器（`msm8x16-wcd` / `msm8916-wcd-irq` / `wcd-mbhc-v2` / `wcdcal-hwdep`）与 `msm8952` + `qdsp6v2` ASoC 驱动
-  - `audio.primary.msm8909.so`（基于 `hardware/qcom/audio-caf/msm8916`）、`tinymix` / `tinyplay` / `tinycap` 与原厂 `mixer_paths.xml` / `audio_platform_info.xml` / `audio_policy.conf`
-- **当前阻塞点**：`msm8952-asoc-wcd`、`msm8x16_wcd`（`cajon_vifeedback`）和 `msm-pcm-routing` 已成功 probe，但用户空间尚未启动 `rmt_storage`，modem 未打开 `apr_audio_svc` / `apr_voice_svc` SMD 通道，导致 `apr_tal:open timeout`。详见 [docs/STATUS_AND_TODO.md](docs/STATUS_AND_TODO.md)。
+- **已跑通并固化**：Linux `4.9.112-argon #73` 启动、LineageOS 15.1 开机、240×320 `gc9305` SPI 显示与开机动画、Adreno 304 EGL/Gralloc、`prima` Wi-Fi (`wlan.ko`)、蓝牙 (`bt_smd`)、电池驱动 (`argon-battery`)、背光/手电筒/震动、物理按键、相机预览（`ArgonCameraTest` 30fps 流，`camera.device@1.0-impl.so` 已固化）、Modem PIL (`subsys2 ONLINE RELATED`) + `rmt_storage` 自动拉起、QDSP6v2 APRv3 (`apr_audio_svc OPENED`)、`msm8909-skub-snd-card` 声卡、`audio.primary.msm8909.so` 自动加载（`audio_route` 0 报错）、`tinyplay` 扬声器出声（用户已确认）及 `tinycap` 录音（`rms=115.6`）。
+- **部分验证 / 待收尾**：Venus 硬解（`OMX.qcom.video.decoder.{avc,vp8}` `component_init` 成功，待完整帧解码验证）、`Camera2` 退出等待 `display.qservice` 超时、开机 logo 后偶发花屏、Android 系统提示音与耳机/听筒路由测试、RIL/蜂窝网络（`ro.radio.noril yes`）。详见 [docs/STATUS_AND_TODO.md](docs/STATUS_AND_TODO.md)。
 
 ## 构建命令
 
@@ -44,4 +40,4 @@
 - **切勿修改或刷写** `sbl1`、`tz`、`rpm`、`aboot`、`backups/` 以及已验证可用的 Recovery（`mmcblk0p27`）。
 - 刷写 `boot`（`mmcblk0p26`）和 `system`（`mmcblk0p29`）后必须进行 **SHA-256 回读校验**。
 - Recovery 下的 `dd` 在 `seek>0` 写入块设备时必须加 `conv=notrunc`（否则会报 `ftruncate: Invalid argument`）。
-- `los15.1/device/nokia/argon/rootdir/init.qcom.rc` 已暂时注释掉自动 `write /sys/kernel/boot_adsp/boot 1`，在 `rmt_storage` 接入前不要在开机时自动拉起 modem。
+- `los15.1/device/nokia/argon/rootdir/init.qcom.rc` 已集成 `rmt_storage`（`class core`）并在其启动后设置 `subsys2/restart_level RELATED`、写入 `/sys/kernel/boot_adsp/boot 1`；确保 `/dev/block/bootdevice -> soc/7824900.sdhci` 软链与动态 3 MiB `rmtfs_sharedmem` 始终保持有效。

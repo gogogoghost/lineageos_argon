@@ -3016,7 +3016,7 @@ index 9c0d5247..521caae9 100644
  		return xres * bpp;
  }
 diff --git a/drivers/video/fbdev/msm/mdp3_ctrl.c b/drivers/video/fbdev/msm/mdp3_ctrl.c
-index f84ec771..5e4a8ed6 100644
+index f84ec771..0348102b 100644
 --- a/drivers/video/fbdev/msm/mdp3_ctrl.c
 +++ b/drivers/video/fbdev/msm/mdp3_ctrl.c
 @@ -1775,6 +1775,26 @@ static void mdp3_ctrl_pan_display(struct msm_fb_data_type *mfd)
@@ -3030,7 +3030,7 @@ index f84ec771..5e4a8ed6 100644
 +				(char *)mfd->fbi->screen_base + offset,
 +				fbi->fix.smem_len - offset,
 +				spi_stride);
-+			pr_info_ratelimited("argon_spi_kickoff: off=%u len=%u stride=%u rc=%d\n",
++			pr_debug("argon_spi_kickoff: off=%u len=%u stride=%u rc=%d\n",
 +				offset, fbi->fix.smem_len - offset,
 +				spi_stride, rc);
 +			if (rc < 0)

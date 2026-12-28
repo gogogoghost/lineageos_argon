@@ -16,11 +16,11 @@
 
 - **设备树与板级配置**
   - `arch/arm/configs/argon_defconfig`
-  - `arch/arm64/boot/dts/qcom/msm8905-nokia-argon.dts`（含电池、相机、SPI 屏与 `&{/soc}/sound` 节点）
+  - `arch/arm64/boot/dts/qcom/msm8905-nokia-argon.dts`（含电池、相机、SPI 屏、`&{/soc}/sound` 节点及动态 3 MiB `rmtfs_sharedmem`）
   - `arch/arm64/boot/dts/qcom/msm-pm8909.dtsi`、`msm8909-pm8909.dtsi`、`msm8909-pm8909-pm.dtsi`
   - `arch/arm64/boot/dts/qcom/spi-panel-gc9305-qvga-cmd.dtsi`
 - **显示与图形**
-  - `drivers/video/fbdev/msm/{mdp3.c,mdp3_ctrl.c,mdss_spi_panel.c,mdss_smmu.c}` 与 `fbmem.c`
+  - `drivers/video/fbdev/msm/{mdp3.c,mdp3_ctrl.c,mdss_spi_panel.c,mdss_smmu.c}` 与 `fbmem.c`（`mdp3_ctrl.c:1785` 的 `argon_spi_kickoff` 已降为 `pr_debug`）
   - `drivers/gpu/msm/adreno_a3xx.c`、`drivers/iommu/qcom-smmu-context.c`、`drivers/dma-buf/sync_file.c`
 - **相机（3.10 Legacy 用户态 ABI 兼容）**
   - `drivers/media/platform/msm/camera_v2/msm_buf_mgr/msm_generic_buf_mgr.c`：32-bit 24B `msm_legacy_buf_mngr_info` ioctl 转换
@@ -61,4 +61,5 @@
 设备树 `device/nokia/argon/`：
 - `BoardConfig.mk`：启用 `BOARD_USES_ALSA_AUDIO := true` 并指定 `qcom-audio` 为 `hardware/qcom/audio-caf/msm8916`
 - `Android.mk`：在 `TARGET_PREBUILT_KERNEL` 模式下提供 `INSTALLED_KERNEL_HEADERS`（从 `../kernel-4.9` 执行 `headers_install`）
-- `argon_go.mk`：构建 `audio.primary.msm8909`、`tinymix`、`tinyplay`、`tinycap`，安装原厂 `mixer_paths.xml`、`audio_platform_info.xml`、`audio_policy.conf`
+- `argon_go.mk`：构建 `audio.primary.msm8909`、`tinymix`、`tinyplay`、`tinycap`，安装原厂 `mixer_paths.xml`（已按 3.18/4.9 控件名修正）、`audio_platform_info.xml`、`audio_policy.conf`，以及原厂 `rmt_storage` 与其 4 个 QMI 依赖库
+- `rootdir/init.qcom.rc`：修复 `/dev/block/bootdevice` 软链至 `soc/7824900.sdhci`，开机自动启动 `rmt_storage` 并在运行后触发 `subsys2/restart_level RELATED` 与 `boot_adsp`

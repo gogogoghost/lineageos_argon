@@ -65,6 +65,13 @@ PRODUCT_COPY_FILES += \
     device/nokia/argon/prebuilt/camera/lib/hw/camera.msm8909.so:$(TARGET_COPY_OUT_VENDOR)/lib/hw/camera.msm8909.so \
     frameworks/native/data/etc/android.hardware.camera.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.camera.xml
 
+# Modem remote storage daemon and QMI dependencies from the Argon factory image.
+ARGON_MODEM_LIBRARIES := libqmi_csi.so libqmi_common_so.so libqmi_encdec.so libsmemlog.so
+PRODUCT_COPY_FILES += $(foreach lib,$(ARGON_MODEM_LIBRARIES), \
+    device/nokia/argon/prebuilt/modem/$(lib):$(TARGET_COPY_OUT_VENDOR)/lib/$(lib))
+PRODUCT_COPY_FILES += \
+    device/nokia/argon/prebuilt/modem/rmt_storage:$(TARGET_COPY_OUT_VENDOR)/bin/rmt_storage
+
 # Qualcomm hardware video decoding and the factory OpenMAX plugin.
 ARGON_VIDEO_CODEC_LIBRARIES := libstagefrighthw.so libOmxCore.so libOmxVdec.so libc2dcolorconvert.so
 PRODUCT_COPY_FILES += $(foreach lib,$(ARGON_VIDEO_CODEC_LIBRARIES), \
