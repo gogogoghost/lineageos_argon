@@ -1,0 +1,315 @@
+diff --git a/core/java/android/provider/Settings.java b/core/java/android/provider/Settings.java
+index 6cd960fc..3c6ff853 100755
+--- a/core/java/android/provider/Settings.java
++++ b/core/java/android/provider/Settings.java
+@@ -7773,6 +7773,12 @@ public final class Settings {
+          */
+         public static final String CHARGING_SOUNDS_ENABLED = "charging_sounds_enabled";
+ 
++        /** The requested state of a device's standalone torch LED. @hide */
++        public static final String DEVICE_TORCH_REQUESTED = "device_torch_requested";
++
++        /** The current state of a device's standalone torch LED. @hide */
++        public static final String DEVICE_TORCH_ACTIVE = "device_torch_active";
++
+         /**
+          * Whether we keep the device on while the device is plugged in.
+          * Supported values are:
+diff --git a/core/res/res/values/config.xml b/core/res/res/values/config.xml
+index 01b27218..ce9c38ff 100644
+--- a/core/res/res/values/config.xml
++++ b/core/res/res/values/config.xml
+@@ -690,6 +690,9 @@
+     <!-- If this is true, long press on power button will be available from the non-interactive state -->
+     <bool name="config_supportLongPressPowerWhenNonInteractive">false</bool>
+ 
++    <!-- Optional LED brightness file for the screen-off power-key torch gesture. -->
++    <string name="config_powerKeyTorchLedPath" translatable="false"></string>
++
+     <!-- Auto-rotation behavior -->
+ 
+     <!-- If true, enables auto-rotation features using the accelerometer.
+diff --git a/core/res/res/values/symbols.xml b/core/res/res/values/symbols.xml
+index febe06a7..d984bf78 100644
+--- a/core/res/res/values/symbols.xml
++++ b/core/res/res/values/symbols.xml
+@@ -1764,6 +1764,7 @@
+   <java-symbol type="bool" name="config_allowTheaterModeWakeFromWindowLayout" />
+   <java-symbol type="bool" name="config_goToSleepOnButtonPressTheaterMode" />
+   <java-symbol type="bool" name="config_supportLongPressPowerWhenNonInteractive" />
++  <java-symbol type="string" name="config_powerKeyTorchLedPath" />
+   <java-symbol type="bool" name="config_wifi_background_scan_support" />
+   <java-symbol type="bool" name="config_wifi_dual_band_support" />
+   <java-symbol type="bool" name="config_wifi_fast_bss_transition_enabled" />
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/policy/FlashlightControllerImpl.java b/packages/SystemUI/src/com/android/systemui/statusbar/policy/FlashlightControllerImpl.java
+index f0cfa2c4..0ec7c1fa 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/policy/FlashlightControllerImpl.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/policy/FlashlightControllerImpl.java
+@@ -18,12 +18,14 @@ package com.android.systemui.statusbar.policy;
+ 
+ import android.content.Context;
+ import android.content.pm.PackageManager;
++import android.database.ContentObserver;
+ import android.hardware.camera2.CameraAccessException;
+ import android.hardware.camera2.CameraCharacteristics;
+ import android.hardware.camera2.CameraManager;
+ import android.os.Handler;
+ import android.os.HandlerThread;
+ import android.os.Process;
++import android.provider.Settings;
+ import android.text.TextUtils;
+ import android.util.Log;
+ 
+@@ -48,6 +50,7 @@ public class FlashlightControllerImpl implements FlashlightController {
+ 
+     private final CameraManager mCameraManager;
+     private final Context mContext;
++    private final boolean mHasDeviceTorch;
+     /** Call {@link #ensureHandler()} before using */
+     private Handler mHandler;
+ 
+@@ -64,7 +67,30 @@ public class FlashlightControllerImpl implements FlashlightController {
+         mContext = context;
+         mCameraManager = (CameraManager) mContext.getSystemService(Context.CAMERA_SERVICE);
+ 
+-        tryInitCamera();
++        mHasDeviceTorch = !context.getResources().getString(
++                com.android.internal.R.string.config_powerKeyTorchLedPath).isEmpty();
++        if (mHasDeviceTorch) {
++            mTorchAvailable = true;
++            mFlashlightEnabled = Settings.Global.getInt(context.getContentResolver(),
++                    Settings.Global.DEVICE_TORCH_ACTIVE, 0) != 0;
++            ensureHandler();
++            context.getContentResolver().registerContentObserver(
++                    Settings.Global.getUriFor(Settings.Global.DEVICE_TORCH_ACTIVE), false,
++                    new ContentObserver(mHandler) {
++                        @Override
++                        public void onChange(boolean selfChange) {
++                            final boolean enabled = Settings.Global.getInt(
++                                    mContext.getContentResolver(),
++                                    Settings.Global.DEVICE_TORCH_ACTIVE, 0) != 0;
++                            synchronized (FlashlightControllerImpl.this) {
++                                mFlashlightEnabled = enabled;
++                            }
++                            dispatchModeChanged(enabled);
++                        }
++                    });
++        } else {
++            tryInitCamera();
++        }
+     }
+ 
+     private void tryInitCamera() {
+@@ -82,6 +108,13 @@ public class FlashlightControllerImpl implements FlashlightController {
+     }
+ 
+     public void setFlashlight(boolean enabled) {
++        if (mHasDeviceTorch) {
++            if (!Settings.Global.putInt(mContext.getContentResolver(),
++                    Settings.Global.DEVICE_TORCH_REQUESTED, enabled ? 1 : 0)) {
++                dispatchError();
++            }
++            return;
++        }
+         boolean pendingError = false;
+         synchronized (this) {
+             if (mCameraId == null) return;
+@@ -103,7 +136,8 @@ public class FlashlightControllerImpl implements FlashlightController {
+     }
+ 
+     public boolean hasFlashlight() {
+-        return mContext.getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA_FLASH);
++        return mHasDeviceTorch || mContext.getPackageManager().hasSystemFeature(
++                PackageManager.FEATURE_CAMERA_FLASH);
+     }
+ 
+     public synchronized boolean isEnabled() {
+@@ -116,7 +150,7 @@ public class FlashlightControllerImpl implements FlashlightController {
+ 
+     public void addCallback(FlashlightListener l) {
+         synchronized (mListeners) {
+-            if (mCameraId == null) {
++            if (!mHasDeviceTorch && mCameraId == null) {
+                 tryInitCamera();
+             }
+             cleanUpListenersLocked(l);
+@@ -159,7 +193,7 @@ public class FlashlightControllerImpl implements FlashlightController {
+     }
+ 
+     private void dispatchError() {
+-        dispatchListeners(DISPATCH_CHANGED, false /* argument (ignored) */);
++        dispatchListeners(DISPATCH_ERROR, false /* argument (ignored) */);
+     }
+ 
+     private void dispatchAvailabilityChanged(boolean available) {
+diff --git a/services/core/java/com/android/server/policy/PhoneWindowManager.java b/services/core/java/com/android/server/policy/PhoneWindowManager.java
+index dcaa30ff..90ed6e88 100644
+--- a/services/core/java/com/android/server/policy/PhoneWindowManager.java
++++ b/services/core/java/com/android/server/policy/PhoneWindowManager.java
+@@ -175,6 +175,7 @@ import android.os.Binder;
+ import android.os.Build;
+ import android.os.Bundle;
+ import android.os.FactoryTest;
++import android.os.FileUtils;
+ import android.os.Handler;
+ import android.os.IBinder;
+ import android.os.IDeviceIdleController;
+@@ -929,6 +930,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+ 
+     private CameraManager mCameraManager;
+     private String mRearFlashCameraId;
++    private static final int LED_TORCH_DEFAULT_TIMEOUT_SECONDS = 120;
++    private String mPowerKeyTorchLedPath;
++    private PowerManager.WakeLock mPowerKeyTorchWakeLock;
+     private boolean mTorchLongPressPowerEnabled;
+     private boolean mTorchEnabled;
+     private int mTorchTimeout;
+@@ -1026,7 +1030,7 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+                     launchAllAppsAction();
+                     break;
+                 case MSG_TOGGLE_TORCH:
+-                    toggleTorch();
++                    toggleTorch(msg.arg1 != 0);
+                     break;
+                 case MSG_CAMERA_LONG_PRESS:
+                     KeyEvent event = (KeyEvent) msg.obj;
+@@ -2203,6 +2207,29 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+                 "PhoneWindowManager.mBroadcastWakeLock");
+         mPowerKeyWakeLock = mPowerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,
+                 "PhoneWindowManager.mPowerKeyWakeLock");
++        mPowerKeyTorchLedPath = mContext.getResources().getString(
++                com.android.internal.R.string.config_powerKeyTorchLedPath);
++        if (!mPowerKeyTorchLedPath.isEmpty()) {
++            mPowerKeyTorchWakeLock = mPowerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,
++                    "PhoneWindowManager.mPowerKeyTorchWakeLock");
++            mPowerKeyTorchWakeLock.setReferenceCounted(false);
++            final ContentResolver resolver = context.getContentResolver();
++            Settings.Global.putInt(resolver, Settings.Global.DEVICE_TORCH_REQUESTED, 0);
++            Settings.Global.putInt(resolver, Settings.Global.DEVICE_TORCH_ACTIVE, 0);
++            resolver.registerContentObserver(
++                    Settings.Global.getUriFor(Settings.Global.DEVICE_TORCH_REQUESTED), false,
++                    new ContentObserver(mHandler) {
++                        @Override
++                        public void onChange(boolean selfChange) {
++                            final int requested = Settings.Global.getInt(resolver,
++                                    Settings.Global.DEVICE_TORCH_REQUESTED, 0);
++                            final boolean enable = requested != 0;
++                            if (mTorchEnabled != enable) {
++                                updateTorch(false, enable);
++                            }
++                        }
++                    });
++        }
+         mEnableShiftMenuBugReports = "1".equals(SystemProperties.get("ro.debuggable"));
+         mSupportAutoRotation = mContext.getResources().getBoolean(
+                 com.android.internal.R.bool.config_supportAutoRotation);
+@@ -2453,7 +2480,7 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+                 mTorchOffPendingIntent = null;
+                 if (mTorchEnabled) {
+                     mHandler.removeMessages(MSG_TOGGLE_TORCH);
+-                    Message msg = mHandler.obtainMessage(MSG_TOGGLE_TORCH);
++                    Message msg = mHandler.obtainMessage(MSG_TOGGLE_TORCH, 1, 0);
+                     msg.setAsynchronous(true);
+                     msg.sendToTarget();
+                 }
+@@ -2681,11 +2708,13 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+            mSystemNavigationKeysEnabled = Settings.Secure.getIntForUser(resolver,
+                     Settings.Secure.SYSTEM_NAVIGATION_KEYS_ENABLED, 0,
+                     UserHandle.USER_CURRENT) == 1;
++            final boolean hasTorchLed = mPowerKeyTorchWakeLock != null;
+             mTorchLongPressPowerEnabled = LineageSettings.System.getIntForUser(
+-                    resolver, LineageSettings.System.TORCH_LONG_PRESS_POWER_GESTURE, 0,
+-                    UserHandle.USER_CURRENT) == 1;
++                    resolver, LineageSettings.System.TORCH_LONG_PRESS_POWER_GESTURE,
++                    hasTorchLed ? 1 : 0, UserHandle.USER_CURRENT) == 1;
+             mTorchTimeout = LineageSettings.System.getIntForUser(
+-                    resolver, LineageSettings.System.TORCH_LONG_PRESS_POWER_TIMEOUT, 0,
++                    resolver, LineageSettings.System.TORCH_LONG_PRESS_POWER_TIMEOUT,
++                    hasTorchLed ? LED_TORCH_DEFAULT_TIMEOUT_SECONDS : 0,
+                     UserHandle.USER_CURRENT);
+             mHomeWakeScreen = (LineageSettings.System.getIntForUser(resolver,
+                     LineageSettings.System.HOME_WAKE_SCREEN, 1, UserHandle.USER_CURRENT) == 1)
+@@ -9339,26 +9368,57 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+         }
+     }
+ 
+-    private void toggleTorch() {
++    private void toggleTorch(boolean forceOff) {
++        updateTorch(forceOff, null);
++    }
++
++    private void updateTorch(boolean forceOff, Boolean requested) {
+         cancelTorchOff();
+-        final boolean origEnabled = mTorchEnabled;
++        int timeout = mTorchTimeout;
+         try {
+-            final String rearFlashCameraId = getRearFlashCameraId();
+-            if (rearFlashCameraId != null) {
+-                mCameraManager.setTorchMode(rearFlashCameraId, !mTorchEnabled);
+-                mTorchEnabled = !mTorchEnabled;
++            if (mPowerKeyTorchWakeLock != null) {
++                final File brightness = new File(mPowerKeyTorchLedPath);
++                final boolean enabled = !forceOff && (requested != null ? requested :
++                        "0".equals(FileUtils.readTextFile(brightness, 8, null).trim()));
++                if (timeout <= 0) {
++                    timeout = LED_TORCH_DEFAULT_TIMEOUT_SECONDS;
++                }
++                FileUtils.stringToFile(brightness, enabled ? "1" : "0");
++                mTorchEnabled = enabled;
++                final ContentResolver resolver = mContext.getContentResolver();
++                Settings.Global.putInt(resolver, Settings.Global.DEVICE_TORCH_ACTIVE,
++                        enabled ? 1 : 0);
++                if (requested == null) {
++                    Settings.Global.putInt(resolver, Settings.Global.DEVICE_TORCH_REQUESTED,
++                            enabled ? 1 : 0);
++                }
++                if (enabled) {
++                    mPowerKeyTorchWakeLock.acquire((timeout + 5L) * 1000);
++                } else if (mPowerKeyTorchWakeLock.isHeld()) {
++                    mPowerKeyTorchWakeLock.release();
++                }
++            } else {
++                final String rearFlashCameraId = getRearFlashCameraId();
++                if (rearFlashCameraId != null) {
++                    final boolean enabled = !forceOff && !mTorchEnabled;
++                    mCameraManager.setTorchMode(rearFlashCameraId, enabled);
++                    mTorchEnabled = enabled;
++                }
++            }
++        } catch (CameraAccessException | IOException e) {
++            Slog.w(TAG, "Couldn't change power-key torch", e);
++            if (mPowerKeyTorchWakeLock != null) {
++                Settings.Global.putInt(mContext.getContentResolver(),
++                        Settings.Global.DEVICE_TORCH_REQUESTED, mTorchEnabled ? 1 : 0);
+             }
+-        } catch (CameraAccessException e) {
+-            // Ignore
+         }
+-        // Setup torch off alarm
+-        if (mTorchEnabled && !origEnabled && mTorchTimeout > 0) {
++        if (mTorchEnabled && timeout > 0) {
+             Intent torchOff = new Intent(ACTION_TORCH_OFF);
+             torchOff.addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY
+                     | Intent.FLAG_RECEIVER_FOREGROUND);
+             mTorchOffPendingIntent = PendingIntent.getBroadcast(mContext, 0, torchOff, 0);
+             mAlarmManager.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP,
+-                    SystemClock.elapsedRealtime() + mTorchTimeout * 1000, mTorchOffPendingIntent);
++                    SystemClock.elapsedRealtime() + timeout * 1000L, mTorchOffPendingIntent);
+         }
+     }
+ 
+diff --git a/services/core/java/com/android/server/webkit/SystemImpl.java b/services/core/java/com/android/server/webkit/SystemImpl.java
+index defb69bc..a3609649 100644
+--- a/services/core/java/com/android/server/webkit/SystemImpl.java
++++ b/services/core/java/com/android/server/webkit/SystemImpl.java
+@@ -76,8 +76,8 @@ public class SystemImpl implements SystemInterface {
+ 
+     private SystemImpl() {
+         int numFallbackPackages = 0;
+-        int numAvailableByDefaultPackages = 0;
+-        int numAvByDefaultAndNotFallback = 0;
++        int numAvailableByDefaultPackages = 1;
++        int numAvByDefaultAndNotFallback = 1;
+         XmlResourceParser parser = null;
+         List<WebViewProviderInfo> webViewProviders = new ArrayList<WebViewProviderInfo>();
+         WebViewProviderInfo aospProvider = new WebViewProviderInfo("com.android.webview",

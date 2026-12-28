@@ -1,0 +1,83 @@
+diff --git a/services/surfaceflinger/Android.mk b/services/surfaceflinger/Android.mk
+index fab3795..f6bcd52 100644
+--- a/services/surfaceflinger/Android.mk
++++ b/services/surfaceflinger/Android.mk
+@@ -58,6 +58,10 @@ else
+     LOCAL_SRC_FILES += \
+         SurfaceFlinger_hwc1.cpp \
+         DisplayHardware/HWComposer_hwc1.cpp
++    ifeq ($(TARGET_DEVICE),argon)
++        LOCAL_CFLAGS += -DARGON_SPI_FRAMEBUFFER
++        LOCAL_SRC_FILES += DisplayHardware/ArgonFramebuffer.cpp
++    endif
+ endif
+ 
+ LOCAL_CFLAGS += -fvisibility=hidden -Werror=format
+diff --git a/services/surfaceflinger/DisplayHardware/FramebufferSurface.cpp b/services/surfaceflinger/DisplayHardware/FramebufferSurface.cpp
+index 1ac21c6..3b24e9d 100644
+--- a/services/surfaceflinger/DisplayHardware/FramebufferSurface.cpp
++++ b/services/surfaceflinger/DisplayHardware/FramebufferSurface.cpp
+@@ -73,9 +73,14 @@ FramebufferSurface::FramebufferSurface(HWComposer& hwc, int disp,
+ 
+     mName = "FramebufferSurface";
+     mConsumer->setConsumerName(mName);
+-    mConsumer->setConsumerUsageBits(GRALLOC_USAGE_HW_FB |
+-                                       GRALLOC_USAGE_HW_RENDER |
+-                                       GRALLOC_USAGE_HW_COMPOSER);
++#ifdef ARGON_SPI_FRAMEBUFFER
++    const uint64_t framebufferUsage = GRALLOC_USAGE_SW_READ_OFTEN;
++#else
++    const uint64_t framebufferUsage = GRALLOC_USAGE_HW_FB;
++#endif
++    mConsumer->setConsumerUsageBits(framebufferUsage |
++                                    GRALLOC_USAGE_HW_RENDER |
++                                    GRALLOC_USAGE_HW_COMPOSER);
+ #ifdef USE_HWC2
+     const auto& activeConfig = mHwc.getActiveConfig(disp);
+     mConsumer->setDefaultBufferSize(activeConfig->getWidth(),
+diff --git a/services/surfaceflinger/DisplayHardware/HWComposer_hwc1.cpp b/services/surfaceflinger/DisplayHardware/HWComposer_hwc1.cpp
+index dcb2913..ec8cbf3 100644
+--- a/services/surfaceflinger/DisplayHardware/HWComposer_hwc1.cpp
++++ b/services/surfaceflinger/DisplayHardware/HWComposer_hwc1.cpp
+@@ -45,6 +45,9 @@
+ #include <system/graphics.h>
+ 
+ #include "HWComposer.h"
++#ifdef ARGON_SPI_FRAMEBUFFER
++#include "ArgonFramebuffer.h"
++#endif
+ 
+ #include "../Layer.h"           // needed only for debugging
+ #include "../SurfaceFlinger.h"
+@@ -241,6 +244,9 @@ void HWComposer::loadHwcModule()
+ // Load and prepare the FB HAL, which uses the gralloc module.  Sets mFbDev.
+ int HWComposer::loadFbHalModule()
+ {
++#ifdef ARGON_SPI_FRAMEBUFFER
++    return openArgonFramebuffer(&mFbDev);
++#else
+     hw_module_t const* module;
+ 
+     int err = hw_get_module(GRALLOC_HARDWARE_MODULE_ID, &module);
+@@ -250,6 +256,7 @@ int HWComposer::loadFbHalModule()
+     }
+ 
+     return framebuffer_open(module, &mFbDev);
++#endif
+ }
+ 
+ status_t HWComposer::initCheck() const {
+@@ -869,8 +876,13 @@ int HWComposer::fbPost(int32_t id,
+     if (mHwc && hwcHasApiVersion(mHwc, HWC_DEVICE_API_VERSION_1_1)) {
+         return setFramebufferTarget(id, acquireFence, buffer);
+     } else {
++#ifdef ARGON_SPI_FRAMEBUFFER
++        const status_t status = acquireFence->waitForever("HWComposer::fbPost");
++        return status == NO_ERROR ? postArgonFramebuffer(mFbDev, *buffer) : status;
++#else
+         acquireFence->waitForever("HWComposer::fbPost");
+         return mFbDev->post(mFbDev, buffer->handle);
++#endif
+     }
+ }
+ 

@@ -1,0 +1,747 @@
+/*
+ * Copyright (c) 2016-2019 The Linux Foundation. All rights reserved.
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License version 2 and
+ * only version 2 as published by the Free Software Foundation.
+ *
+ * Nokia 8110 4G (argon, MSM8905 / Snapdragon 205) Linux 4.9 device tree.
+ * Board wiring derived from Nokia 8110 4G stock 17.00.17.01 DTB.
+ */
+
+/dts-v1/;
+
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/input/input.h>
+#include "msm8909.dtsi"
+#include "msm8909-pm8909.dtsi"
+#include "msm8909-pinctrl.dtsi"
+#include "spi-panel-gc9305-qvga-cmd.dtsi"
+#include "msm8905-nokia-argon-battery.dtsi"
+#include "msm8905-nokia-argon-camera.dtsi"
+
+/ {
+	model = "Nokia 8110 4G (Argon)";
+	compatible = "nokia,argon", "qcom,msm8909-qrd", "qcom,msm8909", "qcom,qrd";
+	qcom,msm-id = <331 0>;
+	qcom,board-id = <0x1000b 0x100>;
+
+	aliases {
+		spi5 = &argon_spi5;
+	};
+
+	cpus {
+		/delete-node/ cpu@2;
+		/delete-node/ cpu@3;
+
+		cpu-map {
+			cluster0 {
+				/delete-node/ core2;
+				/delete-node/ core3;
+			};
+		};
+	};
+};
+
+/* Non-Treble layout: no separate /vendor partition. */
+&vendor_fstab {
+	status = "disabled";
+};
+
+/* Remove OPPO out-of-RAM reserved region and tune ramoops for 512MB RAM. */
+&reserved_mem {
+	/delete-node/ oem_backup_region@0;
+};
+
+&pstore {
+	reg = <0x0 0x93100000 0x0 0x100000>;
+	record-size = <0x20000>;
+	console-size = <0x40000>;
+	pmsg-size = <0x40000>;
+	ftrace-size = <0x0>;
+};
+
+/* Reserved regions matching stock MSM8905 QRD SKUB device tree. */
+&external_image_mem {
+	reg = <0x0 0x87c00000 0x0 0x00400000>;
+};
+
+&modem_adsp_mem {
+	reg = <0x0 0x88000000 0x0 0x05500000>;
+};
+
+&peripheral_mem {
+	reg = <0x0 0x8d500000 0x0 0x00500000>;
+};
+
+/* The stock Argon tree does not access the MSM8909 dual-band fuse. */
+&wcnss {
+	nokia,require-factory-nv;
+	/delete-property/ qcom,is-dual-band-disabled;
+	/delete-property/ qcom,is-pronto-vadc;
+};
+
+&qcom_seecom {
+	reg = <0x87e00000 0x80000>;
+};
+
+&thermal_zones {
+	/delete-node/ pop-mem-step;
+	/delete-node/ cpu0-2-step;
+	/delete-node/ cpu1-3-step;
+	/delete-node/ mdm-lowf;
+	/delete-node/ camera-lowf;
+	/delete-node/ gpu-lowf;
+	/delete-node/ cpu0-2-lowf;
+	/delete-node/ cpu1-3-lowf;
+	/delete-node/ rf-pa-step;
+
+	/* PM8909 sensors registered by the voltage ADC driver. */
+	pa-therm0 {
+		polling-delay-passive = <0>;
+		polling-delay = <0>;
+		thermal-sensors = <&pm8909_vadc 0x36>;
+	};
+
+	xo-therm {
+		polling-delay-passive = <0>;
+		polling-delay = <0>;
+		thermal-sensors = <&pm8909_vadc 0x32>;
+	};
+
+	xo-therm-buf {
+		polling-delay-passive = <0>;
+		polling-delay = <0>;
+		thermal-sensors = <&pm8909_vadc 0x3c>;
+	};
+};
+
+&funnel_apss {
+	ports {
+		/delete-node/ port@3;
+		/delete-node/ port@4;
+	};
+};
+
+&pm8909_vadc {
+	#thermal-sensor-cells = <1>;
+
+	chan@30 {
+		qcom,scale-function = <12>;
+	};
+};
+
+/* The two Hall sensors share the LCD's fixed 1.8 V I/O supply. */
+&pm8909_l6 {
+	regulator-always-on;
+};
+
+&soc {
+	/delete-node/ jtagmm@84e000;
+	/delete-node/ jtagmm@84f000;
+	/delete-node/ cti@853000;
+	/delete-node/ cti@854000;
+	/delete-node/ etm@84e000;
+	/delete-node/ etm@84f000;
+	/delete-node/ qcom,spm@b0a9000;
+	/delete-node/ qcom,spm@b0b9000;
+
+	wifi@a204000 {
+		compatible = "nokia,argon-wcn36xx";
+		reg = <0x0a204000 0x2000>, <0x0a202000 0x1000>;
+		reg-names = "ccu", "dxe";
+		interrupts = <0 145 4>, <0 146 4>;
+		interrupt-names = "wcnss_wlantx_irq", "wcnss_wlanrx_irq";
+	};
+
+	qcom,iris-fm {
+		compatible = "qcom,iris_fm";
+	};
+
+	matrix-keypad {
+		compatible = "gpio-matrix-keypad";
+		input-name = "matrix_keypad";
+		pinctrl-names = "default";
+		pinctrl-0 = <&argon_keypad_rows &argon_keypad_cols>;
+		debounce-delay-ms = <10>;
+		col-scan-delay-us = <7>;
+		gpio-activelow;
+		row-gpios = <&msm_gpio 97 0>, <&msm_gpio 96 0>,
+			    <&msm_gpio 95 0>, <&msm_gpio 94 0>;
+		col-gpios = <&msm_gpio 52 0>, <&msm_gpio 56 0>,
+			    <&msm_gpio 7 0>, <&msm_gpio 99 0>, <&msm_gpio 6 0>;
+		linux,keymap = <0x000000e7 0x00010002 0x00020005 0x00030008 0x0004020a
+				0x01000069 0x01010003 0x01020006 0x01030009 0x0104000b
+				0x0200008b 0x02010004 0x02020007 0x0203000a 0x0204020b
+				0x03000160 0x0301006a 0x0302009e>;
+	};
+
+	gpio-keys {
+		compatible = "gpio-keys";
+		label = "gpio-keys";
+		pinctrl-names = "default";
+		pinctrl-0 = <&argon_direct_keys>;
+
+		up {
+			label = "volume_up";
+			gpios = <&msm_gpio 90 GPIO_ACTIVE_LOW>;
+			linux,code = <103>;
+			gpio-key,wakeup;
+			debounce-interval = <15>;
+		};
+
+		end {
+			label = "end_key";
+			gpios = <&msm_gpio 98 GPIO_ACTIVE_LOW>;
+			linux,code = <116>;
+			gpio-key,wakeup;
+			debounce-interval = <15>;
+		};
+	};
+
+	gpio-slider {
+		compatible = "gpio-keys";
+		label = "Argon slider";
+		pinctrl-names = "default";
+		pinctrl-0 = <&argon_slider_pins>;
+
+		closed {
+			label = "slider-closed";
+			gpios = <&msm_gpio 92 GPIO_ACTIVE_LOW>;
+			linux,input-type = <EV_SW>;
+			linux,code = <SW_LID>;
+			debounce-interval = <15>;
+			wakeup-source;
+		};
+
+		fully-open {
+			label = "slider-fully-open";
+			gpios = <&msm_gpio 36 GPIO_ACTIVE_LOW>;
+			linux,input-type = <EV_SW>;
+			linux,code = <SW_KEYPAD_SLIDE>;
+			debounce-interval = <15>;
+		};
+	};
+
+	torch {
+		compatible = "nokia,argon-torch";
+		clocks = <&clock_gcc clk_camss_gp1_clk_src>,
+			 <&clock_gcc clk_gcc_camss_gp1_clk>;
+		clock-names = "source", "gate";
+		pinctrl-names = "default", "torch";
+		pinctrl-0 = <&argon_torch_off>;
+		pinctrl-1 = <&argon_torch_on>;
+	};
+
+	argon_spi5: spi@78b9000 { /* BLSP1 QUP5 */
+		compatible = "qcom,spi-qup-v2";
+		#address-cells = <1>;
+		#size-cells = <0>;
+		reg = <0x78b9000 0x600>, <0x7884000 0x23000>;
+		reg-names = "spi_physical", "spi_bam_physical";
+		interrupts = <0 99 0>, <0 238 0>;
+		interrupt-names = "spi_irq", "spi_bam_irq";
+		spi-max-frequency = <50000000>;
+		pinctrl-names = "spi_default", "spi_sleep";
+		pinctrl-0 = <&argon_spi5_active>;
+		pinctrl-1 = <&argon_spi5_sleep>;
+		clocks = <&clock_gcc clk_gcc_blsp1_ahb_clk>,
+			 <&clock_gcc clk_gcc_blsp1_qup5_spi_apps_clk>;
+		clock-names = "iface_clk", "core_clk";
+		qcom,infinite-mode = <0>;
+		qcom,use-bam;
+		qcom,use-pinctrl;
+		qcom,ver-reg-exists;
+		qcom,bam-consumer-pipe-index = <12>;
+		qcom,bam-producer-pipe-index = <13>;
+		qcom,master-id = <86>;
+		qcom,shared;
+		status = "okay";
+
+		panel@0 {
+			compatible = "qcom,mdss-spi-client";
+			reg = <0>;
+			spi-max-frequency = <50000000>;
+		};
+	};
+
+	mdss_spi: qcom,mdss_spi {
+		compatible = "qcom,mdss-spi-display";
+		label = "mdss spi panel";
+		qcom,mdss-fb-map = <&mdss_fb0>;
+		qcom,mdss-mdp = <&mdss_mdp>;
+		qcom,spi-pref-prim-pan = <&spi_gc9305_qvga_cmd>;
+		pinctrl-names = "mdss_default", "mdss_sleep";
+		pinctrl-0 = <&argon_display_pins>;
+		pinctrl-1 = <&argon_display_pins>;
+		qcom,platform-te-gpio = <&msm_gpio 24 0>;
+		qcom,platform-reset-gpio = <&msm_gpio 25 0>;
+		qcom,platform-spi-dc-gpio = <&msm_gpio 110 0>;
+		vdd-supply = <&pm8909_l17>;
+		vddio-supply = <&pm8909_l6>;
+
+		qcom,panel-supply-entries {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			qcom,panel-supply-entry@0 {
+				reg = <0>;
+				qcom,supply-name = "vdd";
+				qcom,supply-min-voltage = <2850000>;
+				qcom,supply-max-voltage = <2850000>;
+				qcom,supply-enable-load = <100000>;
+				qcom,supply-disable-load = <100>;
+			};
+
+			qcom,panel-supply-entry@1 {
+				reg = <1>;
+				qcom,supply-name = "vddio";
+				qcom,supply-min-voltage = <1800000>;
+				qcom,supply-max-voltage = <1800000>;
+				qcom,supply-enable-load = <100000>;
+				qcom,supply-disable-load = <100>;
+			};
+		};
+	};
+};
+
+&msm_gpio {
+	argon_torch_off: argon-torch-off {
+		mux {
+			pins = "gpio32";
+			function = "gpio";
+		};
+		config {
+			pins = "gpio32";
+			drive-strength = <2>;
+			bias-pull-down;
+			input-enable;
+		};
+	};
+
+	argon_torch_on: argon-torch-on {
+		mux {
+			pins = "gpio32";
+			function = "cci_timer1";
+		};
+		config {
+			pins = "gpio32";
+			drive-strength = <2>;
+			bias-disable;
+		};
+	};
+
+	argon_slider_pins: argon-slider-pins {
+		mux {
+			pins = "gpio36", "gpio92";
+			function = "gpio";
+		};
+		config {
+			pins = "gpio36", "gpio92";
+			drive-strength = <6>;
+			bias-pull-up;
+		};
+	};
+
+	argon_keypad_rows: argon-keypad-rows {
+		mux {
+			pins = "gpio94", "gpio95", "gpio96", "gpio97";
+			function = "gpio";
+		};
+		config {
+			pins = "gpio94", "gpio95", "gpio96", "gpio97";
+			drive-strength = <2>;
+			bias-pull-up;
+		};
+	};
+
+	argon_keypad_cols: argon-keypad-cols {
+		mux {
+			pins = "gpio52", "gpio56", "gpio7", "gpio99", "gpio6";
+			function = "gpio";
+		};
+		config {
+			pins = "gpio52", "gpio56", "gpio7", "gpio99", "gpio6";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	argon_direct_keys: argon-direct-keys {
+		mux {
+			pins = "gpio90", "gpio98";
+			function = "gpio";
+		};
+		config {
+			pins = "gpio90", "gpio98";
+			drive-strength = <2>;
+			bias-pull-up;
+		};
+	};
+
+	argon_spi5_active: argon-spi5-active {
+		data-out {
+			pins = "gpio16", "gpio19";
+			function = "blsp_spi5";
+			drive-strength = <16>;
+			bias-pull-up;
+		};
+
+		data-in {
+			pins = "gpio17";
+			function = "blsp_spi5";
+			drive-strength = <16>;
+			bias-disable;
+		};
+
+		chip-select {
+			pins = "gpio18";
+			function = "blsp_spi5";
+			drive-strength = <16>;
+			bias-pull-up;
+			output-high;
+		};
+	};
+
+	argon_spi5_sleep: argon-spi5-sleep {
+		data {
+			pins = "gpio16", "gpio17", "gpio19";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-disable;
+		};
+
+		chip-select {
+			pins = "gpio18";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-pull-up;
+			output-high;
+		};
+	};
+
+	argon_display_pins: argon-display-pins {
+		mux {
+			pins = "gpio24", "gpio25", "gpio110";
+			function = "gpio";
+		};
+		config {
+			pins = "gpio24", "gpio25", "gpio110";
+			drive-strength = <2>;
+		};
+	};
+};
+
+&sdhc_1 {
+	vdd-supply = <&pm8909_l8>;
+	qcom,vdd-voltage-level = <2900000 2900000>;
+	qcom,vdd-current-level = <200 400000>;
+	vdd-io-supply = <&pm8909_l5>;
+	qcom,vdd-io-always-on;
+	qcom,vdd-io-lpm-sup;
+	qcom,vdd-io-voltage-level = <1800000 1800000>;
+	qcom,vdd-io-current-level = <200 60000>;
+	pinctrl-names = "active", "sleep";
+	pinctrl-0 = <&sdc1_clk_on &sdc1_cmd_on &sdc1_data_on>;
+	pinctrl-1 = <&sdc1_clk_off &sdc1_cmd_off &sdc1_data_off>;
+	qcom,bus-speed-mode = "HS200_1p8v", "DDR_1p8v";
+	qcom,nonremovable;
+	status = "okay";
+};
+
+/* The microSD slot is underneath the battery and has no card-detect GPIO. */
+&sdhc_2 {
+	vdd-supply = <&pm8909_l11>;
+	qcom,vdd-voltage-level = <1800000 2950000>;
+	qcom,vdd-current-level = <15000 400000>;
+	vdd-io-supply = <&pm8909_l12>;
+	qcom,vdd-io-voltage-level = <1800000 2950000>;
+	qcom,vdd-io-current-level = <200 50000>;
+	pinctrl-names = "active", "sleep";
+	pinctrl-0 = <&sdc2_clk_on &sdc2_cmd_on &sdc2_data_on>;
+	pinctrl-1 = <&sdc2_clk_off &sdc2_cmd_off &sdc2_data_off>;
+	qcom,nonremovable;
+	status = "okay";
+};
+
+/* Argon wires D-pad Down to the PMIC's RESIN input. */
+&pm8909_pon {
+	qcom,pon_2 {
+		linux,code = <108>;
+	};
+};
+
+&spmi_bus {
+	qcom,pm8909@0 {
+		battery-monitor {
+			compatible = "nokia,argon-battery-monitor";
+			qcom,battery-vadc = <&pm8909_vadc>;
+			qcom,battery-data = <&argon_battery_data>;
+		};
+
+		qcom,leds@c000 {
+			compatible = "qcom,leds-qpnp";
+			reg = <0xc000 0x100>;
+			/* The SPMI arbiter currently denies APPS writes to this pin. */
+			status = "disabled";
+
+			keypad {
+				label = "gpio";
+				linux,name = "button-backlight";
+				qcom,max-current = <40>;
+				qcom,id = <8>;
+				qcom,source-sel = <1>;
+				qcom,mode-ctrl = <0x10>;
+				qcom,vin-ctrl = <3>;
+			};
+		};
+	};
+};
+
+&pm8909_vib {
+	qcom,vib-timeout-ms = <15000>;
+	qcom,vib-vtg-level-mV = <3100>;
+	status = "okay";
+};
+
+&i2c_5 {
+	status = "disabled";
+};
+
+&mdss_dsi {
+	status = "disabled";
+};
+
+&mdss_mdp {
+	qcom,mdss-pref-prim-intf = "spi";
+};
+
+/* Stage 1 bringup: force peripheral B_SESS_VLD until qpnp-linear-charger is ported */
+&usb_otg {
+	qcom,hsusb-otg-otg-control = <3>; /* OTG_USER_CONTROL */
+	qcom,hsusb-otg-disable-reset;
+};
+
+/* The 4.9 SMMU register probe aborts on Argon's stock firmware. */
+&kgsl_smmu {
+	status = "disabled";
+};
+
+&apps_iommu {
+	status = "disabled";
+};
+
+&soc {
+	argon_venus_contexts: iommu@1e20000 {
+		compatible = "qcom,msm8909-context-smmu";
+		#address-cells = <1>;
+		#size-cells = <1>;
+		#iommu-cells = <1>;
+		ranges = <0 0x01e20000 0x20000>;
+		clocks = <&clock_gcc clk_gcc_smmu_cfg_clk>,
+			 <&clock_gcc clk_gcc_apss_tcu_clk>,
+			 <&clock_gcc clk_gcc_venus_tbu_clk>;
+		clock-names = "iface", "bus", "tbu";
+		qcom,iommu-secure-id = <17>;
+		qcom,init-secure-page-tables;
+
+		iommu-ctx@5000 {
+			compatible = "qcom,msm-iommu-v1-ns";
+			reg = <0x5000 0x1000>;
+			interrupts = <0 106 4>;
+		};
+	};
+
+	argon_gpu_contexts: iommu@1f08000 {
+		compatible = "qcom,msm8909-context-smmu";
+		status = "okay";
+		#address-cells = <1>;
+		#size-cells = <1>;
+		#iommu-cells = <1>;
+		ranges = <0 0x01f08000 0x10000>;
+		clocks = <&clock_gcc clk_gcc_smmu_cfg_clk>,
+			 <&clock_gcc clk_gcc_gfx_tcu_clk>,
+			 <&clock_gcc clk_gcc_gfx_tbu_clk>,
+			 <&clock_gcc clk_gcc_gtcu_ahb_clk>;
+		clock-names = "iface", "bus", "tbu", "gtcu_iface";
+		qcom,iommu-secure-id = <18>;
+
+		iommu-ctx@1000 {
+			compatible = "qcom,msm-iommu-v1-ns";
+			reg = <0x1000 0x1000>;
+			interrupts = <0 241 4>;
+		};
+
+		iommu-ctx@2000 {
+			compatible = "qcom,msm-iommu-v1-ns";
+			reg = <0x2000 0x1000>;
+			interrupts = <0 242 4>;
+		};
+	};
+};
+
+&{/soc/qcom,vidc@1d00000/non_secure_cb} {
+	iommus = <&argon_venus_contexts 5>;
+	qcom,attach-when-powered;
+};
+
+&{/soc/qcom,vidc@1d00000/secure_bitstream_cb} {
+	status = "disabled";
+};
+
+&{/soc/qcom,vidc@1d00000/secure_pixel_cb} {
+	status = "disabled";
+};
+
+&{/soc/qcom,vidc@1d00000/secure_non_pixel_cb} {
+	status = "disabled";
+};
+
+&{/soc/qcom,vidc@1d00000} {
+	/* Factory firmware uses the older idle power-collapse handshake. */
+	/delete-property/ qcom,sw-power-collapse;
+	qcom,capability-version = <2 1>;
+	qcom,venus-1080p-mb-count-quirk;
+	qcom,venus-legacy-hfi;
+	qcom,venus-legacy-v4l2;
+	qcom,secure-non-pixel-range = <0x1000000 0x24800000>;
+};
+
+&kgsl_msm_iommu {
+	/delete-property/ qcom,retention;
+	qcom,global_pt;
+};
+
+&gfx3d_user {
+	/delete-property/ qcom,gpu-offset;
+	iommus = <&argon_gpu_contexts 1>, <&argon_gpu_contexts 2>;
+};
+
+&msm_gpu {
+	qcom,snapshot-size = <0>;
+
+	qcom,gpu-pwrlevels {
+		qcom,gpu-pwrlevel@0 {
+			qcom,gpu-freq = <307200000>;
+			qcom,bus-freq = <3>;
+			qcom,bus-min = <3>;
+			qcom,bus-max = <3>;
+		};
+
+		qcom,gpu-pwrlevel@1 {
+			qcom,gpu-freq = <200000000>;
+			qcom,bus-freq = <1>;
+			qcom,bus-min = <1>;
+			qcom,bus-max = <2>;
+		};
+
+		qcom,gpu-pwrlevel@2 {
+			qcom,gpu-freq = <19200000>;
+			qcom,bus-freq = <0>;
+			qcom,bus-min = <0>;
+			qcom,bus-max = <0>;
+		};
+
+		/delete-node/ qcom,gpu-pwrlevel@3;
+	};
+};
+
+&pm8909_mpps {
+	mpp@a100 { /* MPP 2, backlight PWM */
+		qcom,mode = <1>;
+		qcom,invert = <0>;
+		qcom,src-sel = <4>;
+		qcom,vin-sel = <3>;
+		qcom,master-en = <1>;
+	};
+};
+
+&spi_gc9305_qvga_cmd {
+	qcom,mdss-spi-bl-pmic-control-type = "bl_ctrl_pwm";
+	qcom,mdss-spi-bl-pmic-pwm-frequency = <100>;
+	qcom,mdss-spi-bl-pmic-bank-select = <0>;
+	qcom,mdss-spi-pwm-gpio = <&pm8909_mpps 2 0>;
+};
+
+&{/soc} {
+	sound {
+		compatible = "qcom,msm8952-audio-codec";
+		qcom,model = "msm8909-skub-snd-card";
+		reg = <0x7702000 0x4>,
+		      <0x7702004 0x4>,
+		      <0x7702008 0x4>;
+		reg-names = "csr_gp_io_mux_mic_ctl",
+			    "csr_gp_io_mux_spkr_ctl",
+			    "csr_gp_io_lpaif_pri_pcm_pri_mode_muxsel";
+		qcom,msm-snd-card-id = <0>;
+		qcom,msm-codec-type = "internal";
+		qcom,msm-ext-pa = "primary";
+		qcom,msm-mclk-freq = <9600000>;
+		qcom,msm-mbhc-hphl-swh = <1>;
+		qcom,msm-mbhc-gnd-swh = <0>;
+		qcom,msm-hs-micbias-type = "internal";
+		qcom,msm-handset-mic-type = "MEMS";
+		qcom,msm-micbias1-ext-cap;
+		qcom,msm-micbias2-ext-cap;
+		qcom,audio-routing =
+			"RX_BIAS", "MCLK",
+			"SPK_RX_BIAS", "MCLK",
+			"INT_LDO_H", "MCLK",
+			"MIC BIAS External", "Handset Mic",
+			"MIC BIAS Internal2", "Headset Mic",
+			"MIC BIAS External", "Secondary Mic",
+			"AMIC1", "MIC BIAS External",
+			"AMIC2", "MIC BIAS Internal2",
+			"AMIC3", "MIC BIAS External";
+		qcom,msm-gpios =
+			"pri_i2s";
+		qcom,pinctrl-names =
+			"all_off",
+			"pri_i2s_act";
+		pinctrl-names =
+			"all_off",
+			"pri_i2s_act";
+		pinctrl-0 = <&cdc_pdm_lines_sus>;
+		pinctrl-1 = <&cdc_pdm_lines_act>;
+		asoc-platform = <&pcm0>, <&pcm1>, <&pcm2>, <&voip>, <&voice>,
+				<&loopback>, <&compress>, <&hostless>,
+				<&afe>, <&lsm>, <&routing>, <&lpa>,
+				<&voice_svc>;
+		asoc-platform-names = "msm-pcm-dsp.0", "msm-pcm-dsp.1",
+				"msm-pcm-dsp.2", "msm-voip-dsp",
+				"msm-pcm-voice", "msm-pcm-loopback",
+				"msm-compress-dsp", "msm-pcm-hostless",
+				"msm-pcm-afe", "msm-lsm-client",
+				"msm-pcm-routing", "msm-pcm-lpa",
+				"msm-voice-svc";
+		asoc-cpu = <&dai_pri_auxpcm>, <&dai_hdmi>,
+				<&dai_mi2s0>, <&dai_mi2s1>, <&dai_mi2s2>,
+				<&dai_mi2s3>, <&dai_mi2s4>, <&dai_mi2s5>,
+				<&sb_0_rx>, <&sb_0_tx>, <&sb_1_rx>, <&sb_1_tx>,
+				<&sb_3_rx>, <&sb_3_tx>, <&sb_4_rx>, <&sb_4_tx>,
+				<&bt_sco_rx>, <&bt_sco_tx>, <&bt_a2dp_rx>,
+				<&int_fm_rx>, <&int_fm_tx>,
+				<&afe_pcm_rx>, <&afe_pcm_tx>,
+				<&afe_proxy_rx>, <&afe_proxy_tx>,
+				<&incall_record_rx>, <&incall_record_tx>,
+				<&incall_music_rx>, <&incall_music_2_rx>;
+		asoc-cpu-names = "msm-dai-q6-auxpcm.1", "msm-dai-q6-hdmi.8",
+				"msm-dai-q6-mi2s.0", "msm-dai-q6-mi2s.1",
+				"msm-dai-q6-mi2s.2", "msm-dai-q6-mi2s.3",
+				"msm-dai-q6-mi2s.4", "msm-dai-q6-mi2s.6",
+				"msm-dai-q6-dev.16384", "msm-dai-q6-dev.16385",
+				"msm-dai-q6-dev.16386", "msm-dai-q6-dev.16387",
+				"msm-dai-q6-dev.16390", "msm-dai-q6-dev.16391",
+				"msm-dai-q6-dev.16392", "msm-dai-q6-dev.16393",
+				"msm-dai-q6-dev.12288", "msm-dai-q6-dev.12289",
+				"msm-dai-q6-dev.12290",
+				"msm-dai-q6-dev.12292", "msm-dai-q6-dev.12293",
+				"msm-dai-q6-dev.224", "msm-dai-q6-dev.225",
+				"msm-dai-q6-dev.241", "msm-dai-q6-dev.240",
+				"msm-dai-q6-dev.32771", "msm-dai-q6-dev.32772",
+				"msm-dai-q6-dev.32773", "msm-dai-q6-dev.32770";
+		asoc-codec = <&stub_codec>, <&pm8909_conga_dig>;
+		asoc-codec-names = "msm-stub-codec.1", "cajon_codec";
+	};
+};

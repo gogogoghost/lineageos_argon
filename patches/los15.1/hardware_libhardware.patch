@@ -1,0 +1,100 @@
+diff --git a/modules/gralloc/framebuffer.cpp b/modules/gralloc/framebuffer.cpp
+index 7ef8098..324ff79 100644
+--- a/modules/gralloc/framebuffer.cpp
++++ b/modules/gralloc/framebuffer.cpp
+@@ -97,11 +97,16 @@ static int fb_post(struct framebuffer_device_t* dev, buffer_handle_t buffer)
+             dev->common.module);
+ 
+     if (hnd->flags & private_handle_t::PRIV_FLAGS_FRAMEBUFFER) {
+-        const size_t offset = hnd->base - m->framebuffer->base;
++        const size_t offset = hnd->offset;
+         m->info.activate = FB_ACTIVATE_VBL;
+         m->info.yoffset = offset / m->finfo.line_length;
++#if USE_PAN_DISPLAY
++        if (ioctl(m->framebuffer->fd, FBIOPAN_DISPLAY, &m->info) == -1) {
++            ALOGE("FBIOPAN_DISPLAY failed");
++#else
+         if (ioctl(m->framebuffer->fd, FBIOPUT_VSCREENINFO, &m->info) == -1) {
+             ALOGE("FBIOPUT_VSCREENINFO failed");
++#endif
+             m->base.unlock(&m->base, buffer); 
+             return -errno;
+         }
+diff --git a/modules/gralloc/mapper.cpp b/modules/gralloc/mapper.cpp
+index ee3e40e..7ac015d 100644
+--- a/modules/gralloc/mapper.cpp
++++ b/modules/gralloc/mapper.cpp
+@@ -34,7 +34,7 @@
+ 
+ /*****************************************************************************/
+ 
+-static int gralloc_map(gralloc_module_t const* /*module*/,
++static int gralloc_map(gralloc_module_t const* module,
+         buffer_handle_t handle,
+         void** vaddr)
+ {
+@@ -50,6 +50,11 @@ static int gralloc_map(gralloc_module_t const* /*module*/,
+         hnd->base = uintptr_t(mappedAddress) + hnd->offset;
+         //ALOGD("gralloc_map() succeeded fd=%d, off=%d, size=%d, vaddr=%p",
+         //        hnd->fd, hnd->offset, hnd->size, mappedAddress);
++    } else if (module) {
++        private_module_t const* m = reinterpret_cast<private_module_t const*>(module);
++        if (m->framebuffer && m->framebuffer->base) {
++            hnd->base = uintptr_t(m->framebuffer->base) + hnd->offset;
++        }
+     }
+     *vaddr = (void*)hnd->base;
+     return 0;
+@@ -154,7 +159,7 @@ int terminateBuffer(gralloc_module_t const* module,
+     return 0;
+ }
+ 
+-int gralloc_lock(gralloc_module_t const* /*module*/,
++int gralloc_lock(gralloc_module_t const* module,
+         buffer_handle_t handle, int /*usage*/,
+         int /*l*/, int /*t*/, int /*w*/, int /*h*/,
+         void** vaddr)
+@@ -171,6 +176,12 @@ int gralloc_lock(gralloc_module_t const* /*module*/,
+         return -EINVAL;
+ 
+     private_handle_t* hnd = (private_handle_t*)handle;
++    if ((hnd->flags & private_handle_t::PRIV_FLAGS_FRAMEBUFFER) && module) {
++        private_module_t const* m = reinterpret_cast<private_module_t const*>(module);
++        if (m->framebuffer && m->framebuffer->base) {
++            hnd->base = uintptr_t(m->framebuffer->base) + hnd->offset;
++        }
++    }
+     *vaddr = (void*)hnd->base;
+     return 0;
+ }
+diff --git a/modules/vibrator/vibrator.c b/modules/vibrator/vibrator.c
+index 950bc59..e5a22cf 100644
+--- a/modules/vibrator/vibrator.c
++++ b/modules/vibrator/vibrator.c
+@@ -24,6 +24,7 @@
+ #include <stdbool.h>
+ #include <stdio.h>
+ #include <string.h>
++#include <sys/stat.h>
+ #include <unistd.h>
+ 
+ #include <log/log.h>
+@@ -120,9 +121,15 @@ static int vibra_led_on(vibrator_device_t* vibradev __unused, unsigned int timeo
+     int ret;
+     char value[TIMEOUT_STR_LEN]; /* large enough for millions of years */
+ 
+-    ret = write_led_file("state", "1");
+-    if (ret)
+-        return ret;
++    struct stat state;
++
++    /* Some LED drivers report state read-only and start via activate. */
++    if (stat("/sys/class/leds/vibrator/state", &state) != 0 ||
++            (state.st_mode & (S_IWUSR | S_IWGRP | S_IWOTH))) {
++        ret = write_led_file("state", "1");
++        if (ret)
++            return ret;
++    }
+ 
+     snprintf(value, sizeof(value), "%u\n", timeout_ms);
+     ret = write_led_file("duration", value);

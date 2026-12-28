@@ -1,0 +1,4 @@
+/dev/smd[23]    u:object_r:hci_attach_dev:s0
+/dev/wcnss_wlan u:object_r:hci_attach_dev:s0
+/dev/v4l-subdev[0-9]+ u:object_r:video_device:s0
+/(vendor|system/vendor)/bin/mm-qcamera-daemon u:object_r:hal_camera_default_exec:s0

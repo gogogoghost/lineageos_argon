@@ -1,0 +1,81 @@
+diff --git a/camera/device/1.0/default/CameraDevice.cpp b/camera/device/1.0/default/CameraDevice.cpp
+index 116963b..1248c81 100644
+--- a/camera/device/1.0/default/CameraDevice.cpp
++++ b/camera/device/1.0/default/CameraDevice.cpp
+@@ -15,6 +15,7 @@
+  */
+ 
+ #define LOG_TAG "CamDev@1.0-impl"
++#include <cutils/properties.h>
+ #include <hardware/camera.h>
+ #include <hardware/gralloc1.h>
+ #include <hidlmemory/mapping.h>
+@@ -36,6 +37,10 @@ using ::android::hardware::graphics::common::V1_0::PixelFormat;
+ 
+ HandleImporter CameraDevice::sHandleImporter;
+ 
++// Argon's single-camera HAL passes an internal stream pointer to get_memory.
++static Mutex sArgonCameraLock;
++static wp<CameraDevice> sArgonCamera;
++
+ Status CameraDevice::getHidlStatus(const int& status) {
+     switch (status) {
+         case 0: return Status::OK;
+@@ -359,6 +364,16 @@ CameraDevice::CameraHeapMemory::~CameraHeapMemory() {
+ }
+ 
+ // shared memory methods
++camera_memory_t* CameraDevice::sGetArgonMemory(int fd, size_t buf_size, uint_t num_bufs,
++        void* /* user */) {
++    sp<CameraDevice> device;
++    {
++        Mutex::Autolock lock(sArgonCameraLock);
++        device = sArgonCamera.promote();
++    }
++    return device != nullptr ? sGetMemory(fd, buf_size, num_bufs, device.get()) : nullptr;
++}
++
+ camera_memory_t* CameraDevice::sGetMemory(int fd, size_t buf_size, uint_t num_bufs, void *user) {
+     ALOGV("%s", __FUNCTION__);
+     CameraDevice* object = static_cast<CameraDevice*>(user);
+@@ -717,8 +732,16 @@ Return<Status> CameraDevice::open(const sp<ICameraDeviceCallback>& callback) {
+ #endif
+ 
+     if (mDevice->ops->set_callbacks) {
++        camera_request_memory getMemory = sGetMemory;
++        char device[PROPERTY_VALUE_MAX];
++        property_get("ro.product.device", device, "");
++        if (!strcmp(device, "argon") && mModule->getNumberOfCameras() == 1) {
++            Mutex::Autolock lock(sArgonCameraLock);
++            sArgonCamera = this;
++            getMemory = sGetArgonMemory;
++        }
+         mDevice->ops->set_callbacks(mDevice,
+-                sNotifyCb, sDataCb, sDataCbTimestamp, sGetMemory, this);
++                sNotifyCb, sDataCb, sDataCbTimestamp, getMemory, this);
+     }
+ 
+     return getHidlStatus(rc);
+@@ -1060,6 +1083,10 @@ void CameraDevice::closeLocked() {
+         }
+         mDevice = nullptr;
+     }
++    Mutex::Autolock lock(sArgonCameraLock);
++    if (sArgonCamera.unsafe_get() == this) {
++        sArgonCamera.clear();
++    }
+ }
+ 
+ }  // namespace implementation
+diff --git a/camera/device/1.0/default/CameraDevice_1_0.h b/camera/device/1.0/default/CameraDevice_1_0.h
+index 2b35a73..c6adbb5 100644
+--- a/camera/device/1.0/default/CameraDevice_1_0.h
++++ b/camera/device/1.0/default/CameraDevice_1_0.h
+@@ -194,6 +194,7 @@ private:
+ 
+     // shared memory methods
+     static camera_memory_t* sGetMemory(int fd, size_t buf_size, uint_t num_bufs, void *user);
++    static camera_memory_t* sGetArgonMemory(int fd, size_t buf_size, uint_t num_bufs, void *user);
+     static void sPutMemory(camera_memory_t *data);
+ 
+     // Device callback forwarding methods

@@ -1,0 +1,394 @@
+diff --git a/init/init.cpp b/init/init.cpp
+index 35fc442..0f35aa9 100644
+--- a/init/init.cpp
++++ b/init/init.cpp
+@@ -430,8 +430,8 @@ static int set_mmap_rnd_bits_action(const std::vector<std::string>& args)
+ #endif
+ 
+     if (ret == -1) {
+-        LOG(ERROR) << "Unable to set adequate mmap entropy value!";
+-        security_failure();
++        LOG(WARNING) << "Unable to set adequate mmap entropy value (continuing for legacy kernel)";
++        return 0;
+     }
+     return ret;
+ }
+@@ -449,8 +449,8 @@ static int set_kptr_restrict_action(const std::vector<std::string>& args)
+     std::string path = KPTR_RESTRICT_PATH;
+ 
+     if (!set_highest_available_option_value(path, KPTR_RESTRICT_MINVALUE, KPTR_RESTRICT_MAXVALUE)) {
+-        LOG(ERROR) << "Unable to set adequate kptr_restrict value!";
+-        security_failure();
++        LOG(WARNING) << "Unable to set adequate kptr_restrict value (continuing for legacy kernel)";
++        return 0;
+     }
+     return 0;
+ }
+@@ -884,7 +884,10 @@ static void selinux_initialize(bool in_kernel_domain) {
+     if (in_kernel_domain) {
+         LOG(INFO) << "Loading SELinux policy";
+         if (!selinux_load_policy()) {
+-            panic();
++            LOG(WARNING) << "SELinux policy failed to load; unmounting selinuxfs for Stage 1 bringup";
++            umount("/sys/fs/selinux");
++            setenv("INIT_SELINUX_TOOK", "0", 1);
++            return;
+         }
+ 
+         bool kernel_enforcing = (security_getenforce() == 1);
+@@ -975,6 +978,13 @@ static void InstallRebootSignalHandlers() {
+             _exit(signal);
+         }
+ 
++        char sigbuf[32];
++        int n = snprintf(sigbuf, sizeof(sigbuf), "SIG:%d\n", signal);
++        if (n > 0) {
++            argon_mark(sigbuf);
++        }
++        argon_dump_kmsg_sync();
++
+         // panic() reboots to bootloader
+         panic();
+     };
+@@ -991,6 +1001,97 @@ static void InstallRebootSignalHandlers() {
+     sigaction(SIGTRAP, &action, nullptr);
+ }
+ 
++static int g_argon_misc_fd = -1;
++static char g_argon_trace_buf[8192];
++static size_t g_argon_trace_len = 0;
++static char g_argon_kmsg_buf[131072];
++
++void argon_mark(const char* msg) {
++    if (g_argon_misc_fd < 0) {
++        mknod("/dev/.argon_misc", S_IFBLK | 0600, makedev(179, 16));
++        for (int i = 0; i < 40 && g_argon_misc_fd < 0; ++i) {
++            int fd = open("/dev/.argon_misc", O_RDWR | O_SYNC | O_CLOEXEC);
++            if (fd >= 0) {
++                int moved = fcntl(fd, F_DUPFD_CLOEXEC, 20);
++                if (moved >= 0) {
++                    close(fd);
++                    g_argon_misc_fd = moved;
++                } else {
++                    g_argon_misc_fd = fd;
++                }
++            } else {
++                usleep(100000);
++            }
++        }
++    }
++    if (g_argon_misc_fd < 0) return;
++    size_t len = strlen(msg);
++    if (g_argon_trace_len + len < sizeof(g_argon_trace_buf)) {
++        memcpy(g_argon_trace_buf + g_argon_trace_len, msg, len);
++        g_argon_trace_len += len;
++    }
++    (void)lseek(g_argon_misc_fd, 65536, SEEK_SET);
++    (void)write(g_argon_misc_fd, g_argon_trace_buf, g_argon_trace_len);
++}
++
++void argon_dump_kmsg_sync() {
++    if (g_argon_misc_fd < 0) {
++        argon_mark("");
++    }
++    if (g_argon_misc_fd < 0) return;
++    int kfd = open("/dev/kmsg", O_RDONLY | O_NONBLOCK | O_CLOEXEC);
++    if (kfd < 0) return;
++    size_t total = 0;
++    while (total < sizeof(g_argon_kmsg_buf)) {
++        ssize_t n = read(kfd, g_argon_kmsg_buf + total, sizeof(g_argon_kmsg_buf) - total);
++        if (n <= 0) {
++            if (n < 0 && errno == EPIPE) continue;
++            break;
++        }
++        total += static_cast<size_t>(n);
++    }
++    close(kfd);
++    if (total > 0) {
++        (void)lseek(g_argon_misc_fd, 131072, SEEK_SET);
++        (void)write(g_argon_misc_fd, g_argon_kmsg_buf, total);
++    }
++}
++
++static void start_argon_kmsg_logger() {
++    mknod("/dev/.argon_misc", S_IFBLK | 0600, makedev(179, 16));
++    argon_mark("=== ARGON TRACE v7 ===\n");
++    argon_dump_kmsg_sync();
++    pid_t pid = fork();
++    if (pid != 0) {
++        return;
++    }
++    int out = open("/dev/.argon_misc", O_RDWR | O_SYNC | O_CLOEXEC);
++    if (out < 0) _exit(1);
++    const off_t kBase = 131072;
++    const size_t kMax = 896 * 1024;
++    if (lseek(out, kBase, SEEK_SET) != kBase) _exit(1);
++    int kfd = open("/dev/kmsg", O_RDONLY | O_CLOEXEC);
++    if (kfd < 0) _exit(1);
++    char buf[4096];
++    size_t written = 0;
++    while (written < kMax) {
++        ssize_t n = read(kfd, buf, sizeof(buf));
++        if (n <= 0) {
++            if (errno == EINTR || errno == EPIPE) continue;
++            break;
++        }
++        size_t chunk = static_cast<size_t>(n);
++        if (written + chunk > kMax) chunk = kMax - written;
++        ssize_t w = write(out, buf, chunk);
++        if (w <= 0) break;
++        written += static_cast<size_t>(w);
++    }
++    fsync(out);
++    close(kfd);
++    close(out);
++    _exit(0);
++}
++
+ int main(int argc, char** argv) {
+     if (!strcmp(basename(argv[0]), "ueventd")) {
+         return ueventd_main(argc, argv);
+@@ -1034,6 +1135,7 @@ int main(int argc, char** argv) {
+ 
+         // Now that tmpfs is mounted on /dev and we have /dev/kmsg, we can actually
+         // talk to the outside world...
++        start_argon_kmsg_logger();
+         InitKernelLogging(argv);
+ 
+         LOG(INFO) << "init first stage started!";
+@@ -1046,14 +1148,16 @@ int main(int argc, char** argv) {
+         SetInitAvbVersionInRecovery();
+ 
+         // Set up SELinux, loading the SELinux policy.
++        argon_mark("S1:before_selinux\n");
+         selinux_initialize(true);
++        argon_mark("S1:after_selinux\n");
+ 
+         // We're in the kernel domain, so re-exec init to transition to the init domain now
+         // that the SELinux policy has been loaded.
+         if (selinux_android_restorecon("/init", 0) == -1) {
+-            PLOG(ERROR) << "restorecon failed";
+-            security_failure();
++            PLOG(WARNING) << "restorecon /init failed (continuing without SELinux for Stage 1)";
+         }
++        argon_mark("S1:before_execv\n");
+ 
+         setenv("INIT_SECOND_STAGE", "true", 1);
+ 
+@@ -1074,29 +1178,57 @@ int main(int argc, char** argv) {
+     // At this point we're in the second stage of init.
+     InitKernelLogging(argv);
+     LOG(INFO) << "init second stage started!";
++    // Preserve S1 trace by loading it into our buffer first.
++    if (g_argon_misc_fd < 0) {
++        int fd = open("/dev/.argon_misc", O_RDWR | O_SYNC | O_CLOEXEC);
++        if (fd >= 0) {
++            int moved = fcntl(fd, F_DUPFD_CLOEXEC, 20);
++            if (moved >= 0) {
++                close(fd);
++                g_argon_misc_fd = moved;
++            } else {
++                g_argon_misc_fd = fd;
++            }
++        }
++    }
++    if (g_argon_misc_fd >= 0 && lseek(g_argon_misc_fd, 65536, SEEK_SET) == 65536) {
++        ssize_t r = read(g_argon_misc_fd, g_argon_trace_buf, 1024);
++        if (r > 0) {
++            g_argon_trace_len = strnlen(g_argon_trace_buf, static_cast<size_t>(r));
++        }
++    }
++    argon_mark("S2:started\n");
+ 
+     // Set up a session keyring that all processes will have access to. It
+     // will hold things like FBE encryption keys. No process should override
+     // its session keyring.
+     keyctl_get_keyring_ID(KEY_SPEC_SESSION_KEYRING, 1);
++    argon_mark("S2:after_keyctl\n");
+ 
+     // Indicate that booting is in progress to background fw loaders, etc.
+     close(open("/dev/.booting", O_WRONLY | O_CREAT | O_CLOEXEC, 0000));
+ 
+     property_init();
++    argon_mark("S2:after_prop_init\n");
+ 
+     // If arguments are passed both on the command line and in DT,
+     // properties set in DT always have priority over the command-line ones.
+     process_kernel_dt();
++    argon_mark("S2:after_dt\n");
+     process_kernel_cmdline();
++    argon_mark("S2:after_cmdline\n");
+ 
+     // Propagate the kernel variables to internal variables
+     // used by init as well as the current required properties.
+     export_kernel_boot_props();
++    argon_mark("S2:after_export\n");
+ 
+     // Make the time that init started available for bootstat to log.
+     property_set("ro.boottime.init", getenv("INIT_STARTED_AT"));
+-    property_set("ro.boottime.init.selinux", getenv("INIT_SELINUX_TOOK"));
++    if (const char* selinux_took = getenv("INIT_SELINUX_TOOK")) {
++        property_set("ro.boottime.init.selinux", selinux_took);
++    }
++    argon_mark("S2:after_boottime\n");
+ 
+     // Set libavb version for Framework-only OTA match in Treble build.
+     const char* avb_version = getenv("INIT_AVB_VERSION");
+@@ -1108,9 +1240,15 @@ int main(int argc, char** argv) {
+     unsetenv("INIT_SELINUX_TOOK");
+     unsetenv("INIT_AVB_VERSION");
+ 
+-    // Now set up SELinux for second stage.
+-    selinux_initialize(false);
+-    selinux_restore_context();
++    // Now set up SELinux for second stage (only if policy loaded).
++    argon_mark("S2:before_se2\n");
++    if (is_selinux_enabled()) {
++        selinux_initialize(false);
++        selinux_restore_context();
++    } else {
++        LOG(WARNING) << "SELinux disabled for Stage 1 bringup; skipping second-stage restorecon";
++    }
++    argon_mark("S2:after_se2\n");
+ 
+     epoll_fd = epoll_create1(EPOLL_CLOEXEC);
+     if (epoll_fd == -1) {
+@@ -1121,8 +1259,10 @@ int main(int argc, char** argv) {
+     signal_handler_init();
+ 
+     property_load_boot_defaults();
++    argon_mark("S2:after_props\n");
+     export_oem_lock_status();
+     start_property_service();
++    argon_mark("S2:after_prop_svc\n");
+     set_usb_controller();
+ 
+     const BuiltinFunctionMap function_map;
+@@ -1155,6 +1295,7 @@ int main(int argc, char** argv) {
+     if (false) DumpState();
+ 
+     am.QueueEventTrigger("early-init");
++    argon_mark("S2:queued_early_init\n");
+ 
+     // Queue an action that waits for coldboot done so we know ueventd has set up all of /dev...
+     am.QueueBuiltinAction(wait_for_coldboot_done_action, "wait_for_coldboot_done");
+diff --git a/init/init.h b/init/init.h
+index aaab523..70a9a64 100644
+--- a/init/init.h
++++ b/init/init.h
+@@ -46,6 +46,9 @@ void DumpState();
+ 
+ void ResetWaitForProp();
+ 
++void argon_mark(const char* msg);
++void argon_dump_kmsg_sync();
++
+ }  // namespace init
+ }  // namespace android
+ 
+diff --git a/init/log.cpp b/init/log.cpp
+index 1830077..e65b4b2 100644
+--- a/init/log.cpp
++++ b/init/log.cpp
+@@ -19,6 +19,8 @@
+ #include <fcntl.h>
+ #include <linux/audit.h>
+ #include <string.h>
++#include <sys/stat.h>
++#include <sys/sysmacros.h>
+ 
+ #include <android-base/logging.h>
+ #include <selinux/selinux.h>
+@@ -29,11 +31,18 @@ namespace init {
+ void InitKernelLogging(char* argv[]) {
+     // Make stdin/stdout/stderr all point to /dev/null.
+     int fd = open("/sys/fs/selinux/null", O_RDWR);
++    if (fd == -1) {
++        fd = open("/dev/null", O_RDWR);
++    }
++    if (fd == -1) {
++        mknod("/dev/null", S_IFCHR | 0666, makedev(1, 3));
++        fd = open("/dev/null", O_RDWR);
++    }
+     if (fd == -1) {
+         int saved_errno = errno;
+         android::base::InitLogging(argv, &android::base::KernelLogger);
+         errno = saved_errno;
+-        PLOG(FATAL) << "Couldn't open /sys/fs/selinux/null";
++        PLOG(FATAL) << "Couldn't open /sys/fs/selinux/null or /dev/null";
+     }
+     dup2(fd, 0);
+     dup2(fd, 1);
+diff --git a/init/property_service.cpp b/init/property_service.cpp
+index 49ba47e..a546260 100644
+--- a/init/property_service.cpp
++++ b/init/property_service.cpp
+@@ -70,13 +70,30 @@ static int persistent_properties_loaded = 0;
+ static int property_set_fd = -1;
+ 
+ void property_init() {
+-    if (__system_property_area_init()) {
+-        LOG(ERROR) << "Failed to initialize property area";
++    errno = 0;
++    int rc = __system_property_area_init();
++    int saved_errno = errno;
++    int se = is_selinux_enabled();
++    char buf[128];
++    snprintf(buf, sizeof(buf), "PROP:rc=%d errno=%d se=%d\n", rc, saved_errno, se);
++    argon_mark(buf);
++    if (rc == -2 && !se) {
++        LOG(WARNING) << "Property area initialized without SELinux xattrs (Stage 1)";
++        return;
++    }
++    if (rc) {
++        LOG(ERROR) << "Failed to initialize property area: rc=" << rc
++                   << " errno=" << saved_errno << " se=" << se;
++        argon_dump_kmsg_sync();
++        sleep(2);
+         exit(1);
+     }
+ }
+ 
+ static bool check_mac_perms(const std::string& name, char* sctx, struct ucred* cr) {
++    if (!is_selinux_enabled()) {
++      return true;
++    }
+ 
+     if (!sctx) {
+       return false;
+diff --git a/init/service.cpp b/init/service.cpp
+index 7c50165..145d009 100644
+--- a/init/service.cpp
++++ b/init/service.cpp
+@@ -277,7 +277,7 @@ void Service::SetProcessAttributes() {
+             PLOG(FATAL) << "setuid failed for " << name_;
+         }
+     }
+-    if (!seclabel_.empty()) {
++    if (!seclabel_.empty() && is_selinux_enabled()) {
+         if (setexeccon(seclabel_.c_str()) < 0) {
+             PLOG(FATAL) << "cannot setexeccon('" << seclabel_ << "') for " << name_;
+         }
+@@ -724,7 +724,9 @@ bool Service::Start() {
+     }
+ 
+     std::string scon;
+-    if (!seclabel_.empty()) {
++    if (!is_selinux_enabled()) {
++        scon = "u:r:init:s0";
++    } else if (!seclabel_.empty()) {
+         scon = seclabel_;
+     } else {
+         scon = ComputeContextFromExecutable(name_, args_[0]);
+diff --git a/init/util.cpp b/init/util.cpp
+index fdcb22d..e3634c7 100644
+--- a/init/util.cpp
++++ b/init/util.cpp
+@@ -372,6 +372,7 @@ bool expand_props(const std::string& src, std::string* dst) {
+ 
+ void panic() {
+     LOG(ERROR) << "panic: rebooting to bootloader";
++    sleep(2);
+     // Do not queue "shutdown" trigger since we want to shutdown immediately
+     DoReboot(ANDROID_RB_RESTART2, "reboot", "bootloader", false);
+ }

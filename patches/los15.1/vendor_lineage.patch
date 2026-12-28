@@ -1,0 +1,14 @@
+diff --git a/build/core/qcom_target.mk b/build/core/qcom_target.mk
+index 964d06a..58aaa5c 100644
+--- a/build/core/qcom_target.mk
++++ b/build/core/qcom_target.mk
+@@ -117,7 +117,9 @@ $(call bt-vendor-set-path-variant,bt-caf)
+ 
+ else
+ 
++ifeq ($(call project-path-for,qcom-audio),)
+ $(call project-set-path,qcom-audio,hardware/qcom/audio/default)
++endif
+ $(call project-set-path,qcom-display,hardware/qcom/display/$(TARGET_BOARD_PLATFORM))
+ $(call project-set-path,qcom-media,hardware/qcom/media/$(TARGET_BOARD_PLATFORM))
+ 

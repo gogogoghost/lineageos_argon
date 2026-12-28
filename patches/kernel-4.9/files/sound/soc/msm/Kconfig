@@ -1,0 +1,21 @@
+config SND_SOC_QDSP6V2
+	tristate
+
+config QTI_PP
+	bool
+	default y
+
+config SND_SOC_MSM_HOSTLESS_PCM
+	tristate
+
+config SND_SOC_MSM8952_ARGON
+	tristate "SoC Machine driver for MSM8909/MSM8952 boards"
+	select SND_SOC_QDSP6V2
+	select SND_SOC_MSM_STUB
+	select SND_SOC_MSM_HOSTLESS_PCM
+	select SND_DYNAMIC_MINORS
+	select SND_SOC_MSM8X16_WCD
+	select SND_HWDEP
+	select QTI_PP
+	help
+	  Support for SoC audio on MSM8909 Argon with PM8909 WCD codec.

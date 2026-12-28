@@ -1,0 +1,20 @@
+# Local build outputs, upstream source checkouts, toolchains, and private data
+/out/
+/backups/
+/toolchains/
+/kernel-3.18/
+/kernel-4.9/
+/los15.1/
+/recovery/
+
+# Proprietary blobs extracted from stock firmware
+/device/nokia/argon/prebuilt/
+
+# Build/runtime artifacts and temp files
+*.img
+*.raw.img
+*.log
+*.tmp
+*.pyc
+__pycache__/
+.DS_Store

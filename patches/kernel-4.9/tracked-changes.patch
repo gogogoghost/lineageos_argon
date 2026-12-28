@@ -1,0 +1,3332 @@
+diff --git a/arch/arm/boot/dts/qcom/Makefile b/arch/arm/boot/dts/qcom/Makefile
+index 1c876a3b..54343482 100755
+--- a/arch/arm/boot/dts/qcom/Makefile
++++ b/arch/arm/boot/dts/qcom/Makefile
+@@ -23,12 +23,14 @@ dtb-$(CONFIG_ARCH_MDM9650) += mdm9650-nand-mtp.dtb \
+ dtb-$(CONFIG_ARCH_MDM9607) += mdm9607-mtp.dtb \
+ 	mdm9607-ttp.dtb
+ 
++dtb-$(CONFIG_ARCH_MSM8909) += msm8905-nokia-argon.dtb
++
+ targets += dtbs
+ 
+ include $(srctree)/arch/arm64/boot/dts/qcom/Makefile
+ $(obj)/%.dtb: $(src)/../../../../arm64/boot/dts/qcom/%.dts FORCE
+ 	$(call if_changed_dep,dtc)
+-include $(srctree)/arch/arm/boot/dts/oppo/Makefile
++-include $(srctree)/arch/arm/boot/dts/oppo/Makefile
+ $(obj)/%.dtb: $(src)/../../../../arm/boot/dts/oppo/%.dts FORCE
+ 	$(call if_changed_dep,dtc)
+ 
+diff --git a/arch/arm64/boot/dts/qcom/msm8909-pm8916-camera.dtsi b/arch/arm64/boot/dts/qcom/msm8909-pm8916-camera.dtsi
+index 0b648ec3..febb661d 100644
+--- a/arch/arm64/boot/dts/qcom/msm8909-pm8916-camera.dtsi
++++ b/arch/arm64/boot/dts/qcom/msm8909-pm8916-camera.dtsi
+@@ -11,6 +11,10 @@
+  * GNU General Public License for more details.
+  */
+ 
++#ifndef MSM8909_CAMERA_CSI_SUPPLY
++#define MSM8909_CAMERA_CSI_SUPPLY pm8916_l2
++#endif
++
+ &soc {
+ 	qcom,msm-cam@1800000{
+ 		compatible = "qcom,msm-cam";
+@@ -21,7 +25,7 @@
+ 		qcom,bus-votes = <0 320000000 640000000 640000000>;
+ 	};
+ 
+-	qcom,csiphy@1b0ac00 {
++	msm8909_csiphy: qcom,csiphy@1b0ac00 {
+ 		cell-index = <0>;
+ 		compatible = "qcom,csiphy-v3.1", "qcom,csiphy";
+ 		reg = <0x1b0ac00 0x200>,
+@@ -52,7 +56,7 @@
+ 		interrupts = <0 49 0>;
+ 		interrupt-names = "csid";
+ 		qcom,csi-vdd-voltage = <1200000>;
+-		qcom,mipi-csi-vdd-supply = <&pm8916_l2>;
++		qcom,mipi-csi-vdd-supply = <&MSM8909_CAMERA_CSI_SUPPLY>;
+ 		clocks = <&clock_gcc clk_gcc_camss_ispif_ahb_clk>,
+ 			<&clock_gcc clk_gcc_camss_top_ahb_clk>,
+ 			<&clock_gcc clk_gcc_camss_csi0_ahb_clk>,
+@@ -76,7 +80,7 @@
+ 		interrupts = <0 50 0>;
+ 		interrupt-names = "csid";
+ 		qcom,csi-vdd-voltage = <1200000>;
+-		qcom,mipi-csi-vdd-supply = <&pm8916_l2>;
++		qcom,mipi-csi-vdd-supply = <&MSM8909_CAMERA_CSI_SUPPLY>;
+ 		clocks = <&clock_gcc clk_gcc_camss_ispif_ahb_clk>,
+ 			<&clock_gcc clk_gcc_camss_top_ahb_clk>,
+ 			<&clock_gcc clk_gcc_camss_csi1_ahb_clk>,
+diff --git a/drivers/clk/msm/clock-gcc-8909.c b/drivers/clk/msm/clock-gcc-8909.c
+index 54d8d56f..3dbd9d72 100644
+--- a/drivers/clk/msm/clock-gcc-8909.c
++++ b/drivers/clk/msm/clock-gcc-8909.c
+@@ -836,10 +836,17 @@ static struct rcg_clk camss_gp0_clk_src = {
+ 	},
+ };
+ 
++static struct clk_freq_tbl ftbl_gcc_camss_gp1_clk[] = {
++	F(    150000,	xo,	1,	1,	128),
++	F( 100000000,	gpll0,	8,	0,	0),
++	F( 200000000,	gpll0,	4,	0,	0),
++	F_END
++};
++
+ static struct rcg_clk camss_gp1_clk_src = {
+ 	.cmd_rcgr_reg =  CAMSS_GP1_CMD_RCGR,
+ 	.set_rate = set_rate_mnd,
+-	.freq_tbl = ftbl_gcc_camss_gp0_1_clk,
++	.freq_tbl = ftbl_gcc_camss_gp1_clk,
+ 	.current_freq = &rcg_dummy_freq,
+ 	.base = &virt_bases[GCC_BASE],
+ 	.c = {
+diff --git a/drivers/dma-buf/sync_file.c b/drivers/dma-buf/sync_file.c
+index 1936383c..5df7c129 100644
+--- a/drivers/dma-buf/sync_file.c
++++ b/drivers/dma-buf/sync_file.c
+@@ -18,6 +18,7 @@
+ #include <linux/file.h>
+ #include <linux/fs.h>
+ #include <linux/kernel.h>
++#include <linux/jiffies.h>
+ #include <linux/poll.h>
+ #include <linux/sched.h>
+ #include <linux/slab.h>
+@@ -28,6 +29,16 @@
+ 
+ static const struct file_operations sync_file_fops;
+ 
++/* Android's original sync ioctl layout is used by legacy graphics drivers. */
++struct sync_legacy_merge_data {
++	__s32 fd2;
++	char name[32];
++	__s32 fence;
++};
++
++#define SYNC_IOC_LEGACY_WAIT _IOW(SYNC_IOC_MAGIC, 0, __s32)
++#define SYNC_IOC_LEGACY_MERGE _IOWR(SYNC_IOC_MAGIC, 1, struct sync_legacy_merge_data)
++
+ static struct sync_file *sync_file_alloc(void)
+ {
+ 	struct sync_file *sync_file;
+@@ -315,22 +326,46 @@ static unsigned int sync_file_poll(struct file *file, poll_table *wait)
+ 	return fence_is_signaled(sync_file->fence) ? POLLIN : 0;
+ }
+ 
++static long sync_file_ioctl_legacy_wait(struct sync_file *sync_file,
++					void __user *arg)
++{
++	__s32 timeout_ms;
++	long timeout, ret;
++
++	if (copy_from_user(&timeout_ms, arg, sizeof(timeout_ms)))
++		return -EFAULT;
++
++	timeout = timeout_ms < 0 ? MAX_SCHEDULE_TIMEOUT :
++		msecs_to_jiffies(timeout_ms);
++	ret = fence_wait_timeout(sync_file->fence, true, timeout);
++	if (ret < 0)
++		return ret;
++	if (!ret)
++		return -ETIME;
++	return min(fence_get_status(sync_file->fence), 0);
++}
++
+ static long sync_file_ioctl_merge(struct sync_file *sync_file,
+-				  unsigned long arg)
++				  void __user *arg, bool legacy)
+ {
+-	int fd = get_unused_fd_flags(O_CLOEXEC);
+-	int err;
++	struct sync_legacy_merge_data legacy_data;
++	struct sync_merge_data data = { 0 };
+ 	struct sync_file *fence2, *fence3;
+-	struct sync_merge_data data;
++	int fd, err;
++
++	if (legacy) {
++		if (copy_from_user(&legacy_data, arg, sizeof(legacy_data)))
++			return -EFAULT;
++		data.fd2 = legacy_data.fd2;
++		memcpy(data.name, legacy_data.name, sizeof(data.name));
++	} else if (copy_from_user(&data, arg, sizeof(data))) {
++		return -EFAULT;
++	}
+ 
++	fd = get_unused_fd_flags(O_CLOEXEC);
+ 	if (fd < 0)
+ 		return fd;
+ 
+-	if (copy_from_user(&data, (void __user *)arg, sizeof(data))) {
+-		err = -EFAULT;
+-		goto err_put_fd;
+-	}
+-
+ 	if (data.flags || data.pad) {
+ 		err = -EINVAL;
+ 		goto err_put_fd;
+@@ -349,8 +384,15 @@ static long sync_file_ioctl_merge(struct sync_file *sync_file,
+ 		goto err_put_fence2;
+ 	}
+ 
+-	data.fence = fd;
+-	if (copy_to_user((void __user *)arg, &data, sizeof(data))) {
++	if (legacy) {
++		legacy_data.fence = fd;
++		memcpy(legacy_data.name, data.name, sizeof(legacy_data.name));
++		err = copy_to_user(arg, &legacy_data, sizeof(legacy_data));
++	} else {
++		data.fence = fd;
++		err = copy_to_user(arg, &data, sizeof(data));
++	}
++	if (err) {
+ 		err = -EFAULT;
+ 		goto err_put_fence3;
+ 	}
+@@ -447,8 +489,13 @@ static long sync_file_ioctl(struct file *file, unsigned int cmd,
+ 	struct sync_file *sync_file = file->private_data;
+ 
+ 	switch (cmd) {
++	case SYNC_IOC_LEGACY_WAIT:
++		return sync_file_ioctl_legacy_wait(sync_file, (void __user *)arg);
++
++	case SYNC_IOC_LEGACY_MERGE:
+ 	case SYNC_IOC_MERGE:
+-		return sync_file_ioctl_merge(sync_file, arg);
++		return sync_file_ioctl_merge(sync_file, (void __user *)arg,
++					     cmd == SYNC_IOC_LEGACY_MERGE);
+ 
+ 	case SYNC_IOC_FILE_INFO:
+ 		return sync_file_ioctl_fence_info(sync_file, arg);
+diff --git a/drivers/gpu/msm/adreno_a3xx.c b/drivers/gpu/msm/adreno_a3xx.c
+index e1f32e8c..0eb0f56c 100644
+--- a/drivers/gpu/msm/adreno_a3xx.c
++++ b/drivers/gpu/msm/adreno_a3xx.c
+@@ -690,7 +690,17 @@ static int a3xx_send_me_init(struct adreno_device *adreno_dev,
+ 	if (ret) {
+ 		struct kgsl_device *device = KGSL_DEVICE(adreno_dev);
+ 
+-		dev_err(device->dev, "CP initialization failed to idle\n");
++		unsigned int base, rptr, wptr, status, cp_status, irq_status;
++
++		kgsl_regread(device, A3XX_CP_RB_BASE, &base);
++		kgsl_regread(device, A3XX_CP_RB_RPTR, &rptr);
++		kgsl_regread(device, A3XX_CP_RB_WPTR, &wptr);
++		kgsl_regread(device, A3XX_RBBM_STATUS, &status);
++		kgsl_regread(device, A3XX_CP_STAT, &cp_status);
++		kgsl_regread(device, A3XX_RBBM_INT_0_STATUS, &irq_status);
++		dev_err(device->dev,
++			"CP initialization did not idle: rb=%08x rptr=%u wptr=%u status=%08x cp=%08x irq=%08x\n",
++			base, rptr, wptr, status, cp_status, irq_status);
+ 		kgsl_device_snapshot(device, NULL, false);
+ 	}
+ 
+@@ -1617,8 +1627,8 @@ int a3xx_microcode_read(struct adreno_device *adreno_dev)
+ 			adreno_dev->gpucore->pm4fw_name, &ptr, &len);
+ 
+ 		if (ret) {
+-			KGSL_DRV_FATAL(device, "Failed to read pm4 ucode %s\n",
+-					   adreno_dev->gpucore->pm4fw_name);
++			KGSL_DRV_ERR(device, "Failed to read pm4 ucode %s\n",
++				     adreno_dev->gpucore->pm4fw_name);
+ 			return ret;
+ 		}
+ 
+@@ -1642,8 +1652,8 @@ int a3xx_microcode_read(struct adreno_device *adreno_dev)
+ 		int ret = _load_firmware(device,
+ 			adreno_dev->gpucore->pfpfw_name, &ptr, &len);
+ 		if (ret) {
+-			KGSL_DRV_FATAL(device, "Failed to read pfp ucode %s\n",
+-					   adreno_dev->gpucore->pfpfw_name);
++			KGSL_DRV_ERR(device, "Failed to read pfp ucode %s\n",
++				     adreno_dev->gpucore->pfpfw_name);
+ 			return ret;
+ 		}
+ 
+diff --git a/drivers/input/keyboard/matrix_keypad.c b/drivers/input/keyboard/matrix_keypad.c
+index 795fa353..224407d4 100644
+--- a/drivers/input/keyboard/matrix_keypad.c
++++ b/drivers/input/keyboard/matrix_keypad.c
+@@ -28,6 +28,7 @@
+ 
+ struct matrix_keypad {
+ 	const struct matrix_keypad_platform_data *pdata;
++	const char *input_name;
+ 	struct input_dev *input_dev;
+ 	unsigned int row_shift;
+ 
+@@ -472,6 +473,7 @@ matrix_keypad_parse_dt(struct device *dev)
+ static int matrix_keypad_probe(struct platform_device *pdev)
+ {
+ 	const struct matrix_keypad_platform_data *pdata;
++	const char *input_name;
+ 	struct matrix_keypad *keypad;
+ 	struct input_dev *input_dev;
+ 	int err;
+@@ -503,6 +505,8 @@ static int matrix_keypad_probe(struct platform_device *pdev)
+ 	spin_lock_init(&keypad->lock);
+ 
+ 	input_dev->name		= pdev->name;
++	if (!of_property_read_string(pdev->dev.of_node, "input-name", &input_name))
++		input_dev->name = input_name;
+ 	input_dev->id.bustype	= BUS_HOST;
+ 	input_dev->dev.parent	= &pdev->dev;
+ 	input_dev->open		= matrix_keypad_start;
+diff --git a/drivers/iommu/Kconfig b/drivers/iommu/Kconfig
+index c1a07a56..00e80886 100644
+--- a/drivers/iommu/Kconfig
++++ b/drivers/iommu/Kconfig
+@@ -411,6 +411,15 @@ config MTK_IOMMU_V1
+ 
+ 	  if unsure, say N here.
+ 
++config QCOM_SMMU_CONTEXT
++	bool "Qualcomm MSM8909 firmware-configured SMMU context banks"
++	depends on ARCH_MSM8909 && OF
++	select IOMMU_API
++	select IOMMU_IO_PGTABLE_LPAE
++	help
++	  Support non-secure DMA translation through context banks whose global
++	  stream routing is configured by the SoC firmware.
++
+ menuconfig IOMMU_DEBUG
+ 	bool "IOMMU Profiling and Debugging"
+ 	help
+diff --git a/drivers/iommu/Makefile b/drivers/iommu/Makefile
+index ca267a86..1c4a06cc 100644
+--- a/drivers/iommu/Makefile
++++ b/drivers/iommu/Makefile
+@@ -31,3 +31,4 @@ obj-$(CONFIG_TEGRA_IOMMU_SMMU) += tegra-smmu.o
+ obj-$(CONFIG_EXYNOS_IOMMU) += exynos-iommu.o
+ obj-$(CONFIG_FSL_PAMU) += fsl_pamu.o fsl_pamu_domain.o
+ obj-$(CONFIG_S390_IOMMU) += s390-iommu.o
++obj-$(CONFIG_QCOM_SMMU_CONTEXT) += qcom-smmu-context.o
+diff --git a/drivers/iommu/arm-smmu.c b/drivers/iommu/arm-smmu.c
+index a8361695..13b0297d 100644
+--- a/drivers/iommu/arm-smmu.c
++++ b/drivers/iommu/arm-smmu.c
+@@ -63,6 +63,21 @@
+ 
+ #include "io-pgtable.h"
+ 
++#ifdef CONFIG_MSM_TZ_SMMU
++/* Keep firmware-owned register writes blocked in the ARM SMMU driver. */
++#undef writel_relaxed
++#undef writeq_relaxed
++#define writel_relaxed(v, c)	do {					\
++	if (!arm_smmu_skip_write(c))					\
++		((void)__raw_writel((__force u32)cpu_to_le32(v), (c)));	\
++	} while (0)
++
++#define writeq_relaxed(v, c) do {					\
++	if (!arm_smmu_skip_write(c))					\
++		((void)__raw_writeq((__force u64)cpu_to_le64(v), (c)));	\
++	} while (0)
++#endif
++
+ /* Maximum number of context banks per SMMU */
+ #define ARM_SMMU_MAX_CBS		128
+ 
+@@ -4635,6 +4650,12 @@ int register_iommu_sec_ptbl(void)
+ 		if (of_find_property(np, "qcom,tz-device-id", NULL) &&
+ 				of_device_is_available(np))
+ 			break;
++	if (!np) {
++		for_each_compatible_node(np, NULL, "qcom,msm8909-context-smmu")
++			if (of_device_is_available(np) &&
++			    of_property_read_bool(np, "qcom,init-secure-page-tables"))
++				break;
++	}
+ 	if (!np)
+ 		return -ENODEV;
+ 
+diff --git a/drivers/iommu/io-pgtable-msm-secure.c b/drivers/iommu/io-pgtable-msm-secure.c
+index e0314f9e..9ddfad81 100644
+--- a/drivers/iommu/io-pgtable-msm-secure.c
++++ b/drivers/iommu/io-pgtable-msm-secure.c
+@@ -75,7 +75,8 @@ int msm_iommu_sec_pgtbl_init(void)
+ 		psize[0] = desc.ret[0];
+ 		psize[1] = desc.ret[1];
+ 	}
+-	if (ret || psize[1]) {
++	if (ret || psize[0] <= 0 || psize[1]) {
++		ret = ret ?: -EINVAL;
+ 		pr_err("scm call IOMMU_SECURE_PTBL_SIZE failed\n");
+ 		goto fail;
+ 	}
+@@ -111,10 +112,12 @@ int msm_iommu_sec_pgtbl_init(void)
+ 		goto fail_mem;
+ 	}
+ 	if (ptbl_ret) {
++		ret = -EIO;
+ 		pr_err("scm call IOMMU_SECURE_PTBL_INIT extended ret fail\n");
+ 		goto fail_mem;
+ 	}
+ 
++	pr_info("Secure SMMU page tables initialized\n");
+ 	return 0;
+ 
+ fail_mem:
+diff --git a/drivers/leds/Kconfig b/drivers/leds/Kconfig
+index f931a2cd..ca9c9d2d 100644
+--- a/drivers/leds/Kconfig
++++ b/drivers/leds/Kconfig
+@@ -205,6 +205,13 @@ config LEDS_PCA9532_GPIO
+ 	  To use a pin as gpio pca9532_type in pca9532_platform data needs to
+ 	  set to PCA9532_TYPE_GPIO.
+ 
++config LEDS_ARGON_TORCH
++	tristate "Nokia 8110 4G rear torch"
++	depends on LEDS_CLASS && ARCH_MSM8909
++	help
++	  Drive the rear SY7807 LED in continuous torch mode using the
++	  MSM8909 camera clock and the GPIO 32 timer function.
++
+ config LEDS_GPIO
+ 	tristate "LED Support for GPIO connected LEDs"
+ 	depends on LEDS_CLASS
+diff --git a/drivers/leds/Makefile b/drivers/leds/Makefile
+index 31d29f0e..0f2f9089 100644
+--- a/drivers/leds/Makefile
++++ b/drivers/leds/Makefile
+@@ -6,6 +6,7 @@ obj-$(CONFIG_LEDS_CLASS_FLASH)		+= led-class-flash.o
+ obj-$(CONFIG_LEDS_TRIGGERS)		+= led-triggers.o
+ 
+ # LED Platform Drivers
++obj-$(CONFIG_LEDS_ARGON_TORCH)		+= leds-argon-torch.o
+ obj-$(CONFIG_LEDS_88PM860X)		+= leds-88pm860x.o
+ obj-$(CONFIG_LEDS_AAT1290)		+= leds-aat1290.o
+ obj-$(CONFIG_LEDS_BCM6328)		+= leds-bcm6328.o
+diff --git a/drivers/media/media-device.c b/drivers/media/media-device.c
+index cc8de566..3968b750 100644
+--- a/drivers/media/media-device.c
++++ b/drivers/media/media-device.c
+@@ -81,21 +81,36 @@ static long media_device_get_info(struct media_device *dev, void *arg)
+ 	return 0;
+ }
+ 
++static u32 media_legacy_entity_id(struct media_entity *entity)
++{
++	const struct media_device_ops *ops = entity->graph_obj.mdev->ops;
++
++	if (ops && ops->describe_legacy_entity)
++		return entity->internal_idx;
++	return media_entity_id(entity);
++}
++
+ static struct media_entity *find_entity(struct media_device *mdev, u32 id)
+ {
+ 	struct media_entity *entity;
++	struct media_entity *nearest = NULL;
+ 	int next = id & MEDIA_ENT_ID_FLAG_NEXT;
++	u32 nearest_id = U32_MAX;
+ 
+ 	id &= ~MEDIA_ENT_ID_FLAG_NEXT;
+ 
+ 	media_device_for_each_entity(entity, mdev) {
+-		if (((media_entity_id(entity) == id) && !next) ||
+-		    ((media_entity_id(entity) > id) && next)) {
++		u32 entity_id = media_legacy_entity_id(entity);
++
++		if (!next && entity_id == id)
+ 			return entity;
++		if (next && entity_id > id && entity_id < nearest_id) {
++			nearest = entity;
++			nearest_id = entity_id;
+ 		}
+ 	}
+ 
+-	return NULL;
++	return nearest;
+ }
+ 
+ static long media_device_enum_entities(struct media_device *mdev, void *arg)
+@@ -109,7 +124,7 @@ static long media_device_enum_entities(struct media_device *mdev, void *arg)
+ 
+ 	memset(entd, 0, sizeof(*entd));
+ 
+-	entd->id = media_entity_id(ent);
++	entd->id = media_legacy_entity_id(ent);
+ 	if (ent->name)
+ 		strlcpy(entd->name, ent->name, sizeof(entd->name));
+ 	entd->type = ent->function;
+@@ -138,6 +153,9 @@ static long media_device_enum_entities(struct media_device *mdev, void *arg)
+ 			entd->type = MEDIA_ENT_T_DEVNODE_UNKNOWN;
+ 	}
+ 
++	if (mdev->ops && mdev->ops->describe_legacy_entity)
++		mdev->ops->describe_legacy_entity(ent, entd);
++
+ 	memcpy(&entd->raw, &ent->info, sizeof(ent->info));
+ 
+ 	return 0;
+@@ -146,7 +164,7 @@ static long media_device_enum_entities(struct media_device *mdev, void *arg)
+ static void media_device_kpad_to_upad(const struct media_pad *kpad,
+ 				      struct media_pad_desc *upad)
+ {
+-	upad->entity = media_entity_id(kpad->entity);
++	upad->entity = media_legacy_entity_id(kpad->entity);
+ 	upad->index = kpad->index;
+ 	upad->flags = kpad->flags;
+ }
+diff --git a/drivers/media/platform/msm/camera_v2/camera/camera.c b/drivers/media/platform/msm/camera_v2/camera/camera.c
+index cd1c7f10..01f13c22 100644
+--- a/drivers/media/platform/msm/camera_v2/camera/camera.c
++++ b/drivers/media/platform/msm/camera_v2/camera/camera.c
+@@ -922,6 +922,8 @@ int camera_init_v4l2(struct device *dev, unsigned int *session)
+ 			sizeof(v4l2_dev->mdev->model));
+ 
+ 	v4l2_dev->mdev->dev = dev;
++	if (of_machine_is_compatible("nokia,argon"))
++		v4l2_dev->mdev->ops = &msm_camera_legacy_media_ops;
+ 
+ 	rc = media_device_register(v4l2_dev->mdev);
+ 	if (WARN_ON(rc < 0))
+diff --git a/drivers/media/platform/msm/camera_v2/isp/msm_isp_util_32.c b/drivers/media/platform/msm/camera_v2/isp/msm_isp_util_32.c
+index f6ca41cd..5bd1b913 100644
+--- a/drivers/media/platform/msm/camera_v2/isp/msm_isp_util_32.c
++++ b/drivers/media/platform/msm/camera_v2/isp/msm_isp_util_32.c
+@@ -11,6 +11,8 @@
+  */
+ #include <linux/mutex.h>
+ #include <linux/io.h>
++#include <linux/of.h>
++#include <linux/slab.h>
+ #include <media/v4l2-subdev.h>
+ #include <linux/ratelimit.h>
+ 
+@@ -699,6 +701,263 @@ static int msm_isp_proc_cmd_list(struct vfe_device *vfe_dev, void *arg)
+ #endif /* CONFIG_COMPAT */
+ 
+ 
++/* Legacy 3.10 userspace ioctl layouts used by the Argon prebuilt ISP HAL. */
++#define ARGON_LEGACY_VFE_AXI_SRC_MAX 7
++#define ARGON_LEGACY_ISP_STATS_MAX   7
++#define ARGON_LEGACY_STATS_CFG_MAX   14
++
++struct msm_legacy_isp_qbuf_plane {
++	u32 addr;
++	u32 offset;
++};
++
++struct msm_legacy_isp_qbuf_info {
++	u32 handle;
++	s32 buf_idx;
++	struct msm_legacy_isp_qbuf_plane planes[MAX_PLANES_PER_STREAM];
++	u32 num_planes;
++	u32 dirty_buf;
++};
++
++struct msm_legacy_vfe_axi_stream_cfg_cmd {
++	u8 num_streams;
++	u32 stream_handle[ARGON_LEGACY_VFE_AXI_SRC_MAX];
++	enum msm_vfe_axi_stream_cmd cmd;
++};
++
++struct msm_legacy_vfe_camif_cfg {
++	u32 lines_per_frame;
++	u32 pixels_per_line;
++	u32 first_pixel;
++	u32 last_pixel;
++	u32 first_line;
++	u32 last_line;
++	u32 epoch_line0;
++	u32 epoch_line1;
++	enum msm_vfe_camif_input camif_input;
++	u32 subsample_pad[4];
++};
++
++struct msm_legacy_vfe_pix_cfg {
++	struct msm_legacy_vfe_camif_cfg camif_cfg;
++	struct msm_vfe_testgen_cfg testgen_cfg;
++	enum msm_vfe_inputmux input_mux;
++	enum ISP_START_PIXEL_PATTERN pixel_pattern;
++	u32 input_format;
++};
++
++struct msm_legacy_vfe_input_cfg {
++	union {
++		struct msm_legacy_vfe_pix_cfg pix_cfg;
++		struct msm_vfe_rdi_cfg rdi_cfg;
++	} d;
++	enum msm_vfe_input_src input_src;
++	u32 input_pix_clk;
++};
++
++struct msm_legacy_vfe_axi_halt_cmd {
++	u32 stop_camif;
++	u32 overflow_detected;
++};
++
++struct msm_legacy_vfe_axi_stream_cfg_update_info {
++	u32 stream_handle;
++	u32 output_format;
++	u32 user_stream_id;
++	enum msm_vfe_frame_skip_pattern skip_pattern;
++	struct msm_vfe_axi_plane_cfg plane_cfg[MAX_PLANES_PER_STREAM];
++};
++
++struct msm_legacy_vfe_axi_stream_update_cmd {
++	u32 num_streams;
++	enum msm_vfe_axi_stream_update_type update_type;
++	struct msm_legacy_vfe_axi_stream_cfg_update_info
++		update_info[ARGON_LEGACY_ISP_STATS_MAX];
++};
++
++struct msm_legacy_vfe_stats_stream_cfg_cmd {
++	u8 num_streams;
++	u32 stream_handle[ARGON_LEGACY_STATS_CFG_MAX];
++	u8 enable;
++	u32 stats_burst_len;
++};
++
++#define VIDIOC_MSM_ISP_LEGACY_ENQUEUE_BUF \
++	_IOWR('V', MSM_ISP_ENQUEUE_BUF, struct msm_legacy_isp_qbuf_info)
++#define VIDIOC_MSM_ISP_LEGACY_CFG_STREAM \
++	_IOWR('V', MSM_ISP_CFG_STREAM, struct msm_legacy_vfe_axi_stream_cfg_cmd)
++#define VIDIOC_MSM_ISP_LEGACY_INPUT_CFG \
++	_IOWR('V', MSM_ISP_INPUT_CFG, struct msm_legacy_vfe_input_cfg)
++#define VIDIOC_MSM_ISP_LEGACY_CFG_STATS_STREAM \
++	_IOWR('V', MSM_ISP_CFG_STATS_STREAM, \
++	      struct msm_legacy_vfe_stats_stream_cfg_cmd)
++#define VIDIOC_MSM_ISP_LEGACY_UPDATE_STREAM \
++	_IOWR('V', MSM_ISP_UPDATE_STREAM, \
++	      struct msm_legacy_vfe_axi_stream_update_cmd)
++#define VIDIOC_MSM_ISP_LEGACY_AXI_HALT \
++	_IOWR('V', MSM_ISP_AXI_HALT, struct msm_legacy_vfe_axi_halt_cmd)
++
++static bool msm_isp_is_argon_legacy(void)
++{
++	return !IS_ENABLED(CONFIG_64BIT) &&
++		of_machine_is_compatible("nokia,argon");
++}
++
++static long msm_isp_legacy_ioctl(struct vfe_device *vfe_dev,
++	unsigned int cmd, void *arg)
++{
++	long rc = 0;
++
++	BUILD_BUG_ON(sizeof(struct msm_legacy_isp_qbuf_info) != 40);
++	BUILD_BUG_ON(sizeof(struct msm_legacy_vfe_axi_stream_cfg_cmd) != 36);
++	BUILD_BUG_ON(sizeof(struct msm_legacy_vfe_input_cfg) != 104);
++	BUILD_BUG_ON(sizeof(struct msm_legacy_vfe_axi_halt_cmd) != 8);
++	BUILD_BUG_ON(sizeof(struct msm_legacy_vfe_axi_stream_update_cmd) != 708);
++	BUILD_BUG_ON(sizeof(struct msm_legacy_vfe_stats_stream_cfg_cmd) != 68);
++
++	switch (cmd) {
++	case VIDIOC_MSM_ISP_LEGACY_ENQUEUE_BUF: {
++		struct msm_legacy_isp_qbuf_info *src = arg;
++		struct msm_isp_qbuf_info dst;
++		u32 i;
++
++		memset(&dst, 0, sizeof(dst));
++		dst.handle = src->handle;
++		dst.buf_idx = src->buf_idx;
++		dst.buffer.num_planes = min_t(u32, src->num_planes,
++					      MAX_PLANES_PER_STREAM);
++		for (i = 0; i < dst.buffer.num_planes; i++) {
++			dst.buffer.planes[i].addr = src->planes[i].addr;
++			dst.buffer.planes[i].offset = src->planes[i].offset;
++		}
++		dst.dirty_buf = src->dirty_buf;
++		mutex_lock(&vfe_dev->core_mutex);
++		rc = msm_isp_proc_buf_cmd(vfe_dev->buf_mgr,
++					  VIDIOC_MSM_ISP_ENQUEUE_BUF, &dst);
++		mutex_unlock(&vfe_dev->core_mutex);
++		break;
++	}
++	case VIDIOC_MSM_ISP_LEGACY_CFG_STREAM: {
++		struct msm_legacy_vfe_axi_stream_cfg_cmd *src = arg;
++		struct msm_vfe_axi_stream_cfg_cmd dst;
++		u32 i, n;
++
++		memset(&dst, 0, sizeof(dst));
++		n = min_t(u32, src->num_streams, ARGON_LEGACY_VFE_AXI_SRC_MAX);
++		dst.num_streams = n;
++		for (i = 0; i < n; i++)
++			dst.stream_handle[i] = src->stream_handle[i];
++		dst.cmd = src->cmd;
++		mutex_lock(&vfe_dev->core_mutex);
++		rc = msm_isp_cfg_axi_stream(vfe_dev, &dst);
++		mutex_unlock(&vfe_dev->core_mutex);
++		break;
++	}
++	case VIDIOC_MSM_ISP_LEGACY_INPUT_CFG: {
++		struct msm_legacy_vfe_input_cfg *src = arg;
++		struct msm_vfe_input_cfg dst;
++
++		memset(&dst, 0, sizeof(dst));
++		dst.input_src = src->input_src;
++		dst.input_pix_clk = src->input_pix_clk;
++		if (src->input_src == VFE_PIX_0) {
++			const struct msm_legacy_vfe_pix_cfg *spix =
++				&src->d.pix_cfg;
++			struct msm_vfe_pix_cfg *dpix = &dst.d.pix_cfg;
++
++			dpix->camif_cfg.lines_per_frame =
++				spix->camif_cfg.lines_per_frame;
++			dpix->camif_cfg.pixels_per_line =
++				spix->camif_cfg.pixels_per_line;
++			dpix->camif_cfg.first_pixel =
++				spix->camif_cfg.first_pixel;
++			dpix->camif_cfg.last_pixel = spix->camif_cfg.last_pixel;
++			dpix->camif_cfg.first_line = spix->camif_cfg.first_line;
++			dpix->camif_cfg.last_line = spix->camif_cfg.last_line;
++			dpix->camif_cfg.epoch_line0 =
++				spix->camif_cfg.epoch_line0;
++			dpix->camif_cfg.epoch_line1 =
++				spix->camif_cfg.epoch_line1;
++			dpix->camif_cfg.camif_input =
++				spix->camif_cfg.camif_input;
++			dpix->testgen_cfg = spix->testgen_cfg;
++			dpix->input_mux = spix->input_mux;
++			dpix->pixel_pattern = spix->pixel_pattern;
++			dpix->input_format = spix->input_format;
++		} else {
++			dst.d.rdi_cfg = src->d.rdi_cfg;
++		}
++		mutex_lock(&vfe_dev->core_mutex);
++		rc = msm_isp_cfg_input(vfe_dev, &dst);
++		mutex_unlock(&vfe_dev->core_mutex);
++		break;
++	}
++	case VIDIOC_MSM_ISP_LEGACY_AXI_HALT: {
++		struct msm_legacy_vfe_axi_halt_cmd *src = arg;
++		struct msm_vfe_axi_halt_cmd dst;
++
++		memset(&dst, 0, sizeof(dst));
++		dst.stop_camif = src->stop_camif;
++		dst.overflow_detected = src->overflow_detected;
++		mutex_lock(&vfe_dev->core_mutex);
++		rc = msm_isp_axi_halt(vfe_dev, &dst);
++		mutex_unlock(&vfe_dev->core_mutex);
++		break;
++	}
++	case VIDIOC_MSM_ISP_LEGACY_CFG_STATS_STREAM: {
++		struct msm_legacy_vfe_stats_stream_cfg_cmd *src = arg;
++		struct msm_vfe_stats_stream_cfg_cmd dst;
++		u32 i, n;
++
++		memset(&dst, 0, sizeof(dst));
++		n = min_t(u32, src->num_streams, ARGON_LEGACY_STATS_CFG_MAX);
++		dst.num_streams = n;
++		for (i = 0; i < n; i++)
++			dst.stream_handle[i] = src->stream_handle[i];
++		dst.enable = src->enable;
++		dst.stats_burst_len = src->stats_burst_len;
++		mutex_lock(&vfe_dev->core_mutex);
++		rc = msm_isp_cfg_stats_stream(vfe_dev, &dst);
++		mutex_unlock(&vfe_dev->core_mutex);
++		break;
++	}
++	case VIDIOC_MSM_ISP_LEGACY_UPDATE_STREAM: {
++		struct msm_legacy_vfe_axi_stream_update_cmd *src = arg;
++		struct msm_vfe_axi_stream_update_cmd *dst;
++		u32 i, n;
++
++		dst = kzalloc(sizeof(*dst), GFP_KERNEL);
++		if (!dst)
++			return -ENOMEM;
++
++		n = min_t(u32, src->num_streams, ARGON_LEGACY_ISP_STATS_MAX);
++		dst->num_streams = n;
++		dst->update_type = src->update_type;
++		for (i = 0; i < n; i++) {
++			const struct msm_legacy_vfe_axi_stream_cfg_update_info
++				*su = &src->update_info[i];
++			struct msm_vfe_axi_stream_cfg_update_info *du =
++				&dst->update_info[i];
++
++			du->stream_handle = su->stream_handle;
++			du->output_format = su->output_format;
++			du->user_stream_id = su->user_stream_id;
++			du->skip_pattern = su->skip_pattern;
++			memcpy(du->plane_cfg, su->plane_cfg,
++			       sizeof(du->plane_cfg));
++		}
++		mutex_lock(&vfe_dev->core_mutex);
++		rc = msm_isp_update_axi_stream(vfe_dev, dst);
++		mutex_unlock(&vfe_dev->core_mutex);
++		kfree(dst);
++		break;
++	}
++	default:
++		return -EINVAL;
++	}
++	return rc;
++}
++
+ static long msm_isp_ioctl_unlocked(struct v4l2_subdev *sd,
+ 	unsigned int cmd, void *arg)
+ {
+@@ -742,11 +1001,29 @@ static long msm_isp_ioctl_unlocked(struct v4l2_subdev *sd,
+ 		mutex_unlock(&vfe_dev->core_mutex);
+ 		break;
+ 	}
++	case VIDIOC_MSM_ISP_REQUEST_STREAM:
++		if (!msm_isp_is_argon_legacy()) {
++			rc = -EINVAL;
++			break;
++		}
++		/* fallthrough */
+ 	case VIDIOC_MSM_ISP32_REQUEST_STREAM:
+ 		mutex_lock(&vfe_dev->core_mutex);
+ 		rc = msm_isp_request_axi_stream(vfe_dev, arg);
+ 		mutex_unlock(&vfe_dev->core_mutex);
+ 		break;
++	case VIDIOC_MSM_ISP_LEGACY_ENQUEUE_BUF:
++	case VIDIOC_MSM_ISP_LEGACY_CFG_STREAM:
++	case VIDIOC_MSM_ISP_LEGACY_INPUT_CFG:
++	case VIDIOC_MSM_ISP_LEGACY_CFG_STATS_STREAM:
++	case VIDIOC_MSM_ISP_LEGACY_AXI_HALT:
++	case VIDIOC_MSM_ISP_LEGACY_UPDATE_STREAM:
++		if (!msm_isp_is_argon_legacy()) {
++			rc = -EINVAL;
++			break;
++		}
++		rc = msm_isp_legacy_ioctl(vfe_dev, cmd, arg);
++		break;
+ 	case VIDIOC_MSM_ISP_RELEASE_STREAM:
+ 		mutex_lock(&vfe_dev->core_mutex);
+ 		rc = msm_isp_release_axi_stream(vfe_dev, arg);
+@@ -842,7 +1119,8 @@ static long msm_isp_ioctl_unlocked(struct v4l2_subdev *sd,
+ 		break;
+ 
+ 	default:
+-		pr_err_ratelimited("%s: Invalid ISP command\n", __func__);
++		pr_err_ratelimited("%s: Invalid ISP command 0x%x\n",
++				   __func__, cmd);
+ 		rc = -EINVAL;
+ 	}
+ 	return rc;
+diff --git a/drivers/media/platform/msm/camera_v2/msm.c b/drivers/media/platform/msm/camera_v2/msm.c
+index 6e71254c..dd1360b6 100644
+--- a/drivers/media/platform/msm/camera_v2/msm.c
++++ b/drivers/media/platform/msm/camera_v2/msm.c
+@@ -37,7 +37,7 @@ static struct list_head    ordered_sd_list;
+ static struct mutex        ordered_sd_mtx;
+ static struct mutex        v4l2_event_mtx;
+ 
+-static atomic_t qos_add_request_done = ATOMIC_INIT(0);
++static DEFINE_MUTEX(camera_qos_lock);
+ static struct pm_qos_request msm_v4l2_pm_qos_request;
+ 
+ static struct msm_queue_head *msm_session_q;
+@@ -224,26 +224,23 @@ static inline int __msm_queue_find_command_ack_q(void *d1, void *d2)
+ 	return (ack->stream_id == *(unsigned int *)d2) ? 1 : 0;
+ }
+ 
+-static inline void msm_pm_qos_add_request(void)
+-{
+-	pr_info("%s: add request", __func__);
+-	if (atomic_cmpxchg(&qos_add_request_done, 0, 1))
+-		return;
+-	pm_qos_add_request(&msm_v4l2_pm_qos_request, PM_QOS_CPU_DMA_LATENCY,
+-	PM_QOS_DEFAULT_VALUE);
+-}
+-
+ static void msm_pm_qos_remove_request(void)
+ {
+-	pr_info("%s: remove request", __func__);
+-	pm_qos_remove_request(&msm_v4l2_pm_qos_request);
++	mutex_lock(&camera_qos_lock);
++	if (pm_qos_request_active(&msm_v4l2_pm_qos_request))
++		pm_qos_remove_request(&msm_v4l2_pm_qos_request);
++	mutex_unlock(&camera_qos_lock);
+ }
+ 
+ void msm_pm_qos_update_request(int val)
+ {
+-	pr_info("%s: update request %d", __func__, val);
+-	msm_pm_qos_add_request();
+-	pm_qos_update_request(&msm_v4l2_pm_qos_request, val);
++	mutex_lock(&camera_qos_lock);
++	if (!pm_qos_request_active(&msm_v4l2_pm_qos_request))
++		pm_qos_add_request(&msm_v4l2_pm_qos_request,
++				   PM_QOS_CPU_DMA_LATENCY, val);
++	else
++		pm_qos_update_request(&msm_v4l2_pm_qos_request, val);
++	mutex_unlock(&camera_qos_lock);
+ }
+ 
+ struct msm_session *msm_session_find(unsigned int session_id)
+@@ -1112,7 +1109,7 @@ static int msm_open(struct file *filep)
+ 	spin_unlock_irqrestore(&msm_eventq_lock, flags);
+ 
+ 	/* register msm_v4l2_pm_qos_request */
+-	msm_pm_qos_add_request();
++	msm_pm_qos_update_request(PM_QOS_DEFAULT_VALUE);
+ 	return rc;
+ }
+ 
+@@ -1327,6 +1324,36 @@ static const struct file_operations logsync_fops = {
+ 		.write = write_logsync,
+ };
+ 
++#ifdef CONFIG_MEDIA_CONTROLLER
++static void msm_camera_describe_legacy_entity(const struct media_entity *entity,
++					      struct media_entity_desc *desc)
++{
++	switch (entity->function) {
++	case QCAMERA_VNODE_GROUP_ID:
++		desc->type = MEDIA_ENT_F_IO_V4L;
++		desc->group_id = 2;
++		return;
++	case MSM_CAMERA_SUBDEV_CSID:
++		desc->group_id = 1;
++		break;
++	case MSM_CAMERA_SUBDEV_BUF_MNGR:
++		desc->group_id = 13;
++		break;
++	default:
++		if (entity->function < MSM_CAMERA_SUBDEV_BASE ||
++		    entity->function > MSM_CAMERA_SUBDEV_LASER_LED)
++			return;
++		desc->group_id = entity->function - MSM_CAMERA_SUBDEV_BASE;
++		break;
++	}
++	desc->type = MEDIA_ENT_F_V4L2_SUBDEV_UNKNOWN;
++}
++
++const struct media_device_ops msm_camera_legacy_media_ops = {
++	.describe_legacy_entity = msm_camera_describe_legacy_entity,
++};
++#endif
++
+ static int msm_probe(struct platform_device *pdev)
+ {
+ 	struct msm_video_device *pvdev = NULL;
+@@ -1364,6 +1391,8 @@ static int msm_probe(struct platform_device *pdev)
+ 	strlcpy(msm_v4l2_dev->mdev->model, MSM_CONFIGURATION_NAME,
+ 			sizeof(msm_v4l2_dev->mdev->model));
+ 	msm_v4l2_dev->mdev->dev = &(pdev->dev);
++	if (of_machine_is_compatible("nokia,argon"))
++		msm_v4l2_dev->mdev->ops = &msm_camera_legacy_media_ops;
+ 
+ 	rc = media_device_register(msm_v4l2_dev->mdev);
+ 	if (WARN_ON(rc < 0))
+diff --git a/drivers/media/platform/msm/camera_v2/msm.h b/drivers/media/platform/msm/camera_v2/msm.h
+index 2ada45eb..c317bf19 100644
+--- a/drivers/media/platform/msm/camera_v2/msm.h
++++ b/drivers/media/platform/msm/camera_v2/msm.h
+@@ -43,6 +43,9 @@
+ #define CAMERA_ENABLE_PC_LATENCY PM_QOS_DEFAULT_VALUE
+ 
+ extern bool is_daemon_status;
++#ifdef CONFIG_MEDIA_CONTROLLER
++extern const struct media_device_ops msm_camera_legacy_media_ops;
++#endif
+ 
+ struct msm_video_device {
+ 	struct video_device *vdev;
+diff --git a/drivers/media/platform/msm/camera_v2/msm_buf_mgr/msm_generic_buf_mgr.c b/drivers/media/platform/msm/camera_v2/msm_buf_mgr/msm_generic_buf_mgr.c
+index c86528eb..454c1721 100644
+--- a/drivers/media/platform/msm/camera_v2/msm_buf_mgr/msm_generic_buf_mgr.c
++++ b/drivers/media/platform/msm/camera_v2/msm_buf_mgr/msm_generic_buf_mgr.c
+@@ -553,6 +553,82 @@ int msm_cam_buf_mgr_register_ops(struct msm_cam_buf_mgr_req_ops *cb_struct)
+ 	return 0;
+ }
+ 
++static bool msm_buf_mngr_is_argon_legacy(void)
++{
++	return !IS_ENABLED(CONFIG_64BIT) &&
++		of_machine_is_compatible("nokia,argon");
++}
++
++struct msm_legacy_buf_mngr_info {
++	u32 session_id;
++	u32 stream_id;
++	u32 frame_id;
++	struct timeval timestamp;
++	u32 index;
++};
++
++#define VIDIOC_MSM_BUF_MNGR_LEGACY_GET_BUF \
++	_IOWR('V', BASE_VIDIOC_PRIVATE + 33, struct msm_legacy_buf_mngr_info)
++#define VIDIOC_MSM_BUF_MNGR_LEGACY_PUT_BUF \
++	_IOWR('V', BASE_VIDIOC_PRIVATE + 34, struct msm_legacy_buf_mngr_info)
++#define VIDIOC_MSM_BUF_MNGR_LEGACY_BUF_DONE \
++	_IOWR('V', BASE_VIDIOC_PRIVATE + 35, struct msm_legacy_buf_mngr_info)
++#define VIDIOC_MSM_BUF_MNGR_LEGACY_FLUSH \
++	_IOWR('V', BASE_VIDIOC_PRIVATE + 39, struct msm_legacy_buf_mngr_info)
++#define VIDIOC_MSM_BUF_MNGR_LEGACY_BUF_ERROR \
++	_IOWR('V', BASE_VIDIOC_PRIVATE + 41, struct msm_legacy_buf_mngr_info)
++
++static long msm_buf_mngr_legacy_ioctl(struct msm_buf_mngr_device *buf_mngr_dev,
++	unsigned int cmd, void *arg)
++{
++	struct msm_legacy_buf_mngr_info *legacy = arg;
++	struct msm_buf_mngr_info buf_info;
++	long rc;
++
++	BUILD_BUG_ON(sizeof(*legacy) != 0x18);
++
++	memset(&buf_info, 0, sizeof(buf_info));
++	buf_info.session_id = legacy->session_id;
++	buf_info.stream_id = legacy->stream_id;
++	buf_info.frame_id = legacy->frame_id;
++	buf_info.timestamp = legacy->timestamp;
++	buf_info.index = legacy->index;
++	buf_info.type = MSM_CAMERA_BUF_MNGR_BUF_PLANAR;
++
++	switch (cmd) {
++	case VIDIOC_MSM_BUF_MNGR_LEGACY_GET_BUF:
++		rc = msm_cam_buf_mgr_ops(VIDIOC_MSM_BUF_MNGR_GET_BUF,
++					 &buf_info);
++		break;
++	case VIDIOC_MSM_BUF_MNGR_LEGACY_PUT_BUF:
++		rc = msm_cam_buf_mgr_ops(VIDIOC_MSM_BUF_MNGR_PUT_BUF,
++					 &buf_info);
++		break;
++	case VIDIOC_MSM_BUF_MNGR_LEGACY_BUF_DONE:
++		rc = msm_cam_buf_mgr_ops(VIDIOC_MSM_BUF_MNGR_BUF_DONE,
++					 &buf_info);
++		break;
++	case VIDIOC_MSM_BUF_MNGR_LEGACY_BUF_ERROR:
++		rc = msm_cam_buf_mgr_ops(VIDIOC_MSM_BUF_MNGR_BUF_ERROR,
++					 &buf_info);
++		break;
++	case VIDIOC_MSM_BUF_MNGR_LEGACY_FLUSH:
++		rc = msm_generic_buf_mngr_flush(buf_mngr_dev, &buf_info);
++		break;
++	default:
++		return -ENOIOCTLCMD;
++	}
++
++	if (!rc) {
++		legacy->session_id = buf_info.session_id;
++		legacy->stream_id = buf_info.stream_id;
++		legacy->frame_id = buf_info.frame_id;
++		legacy->timestamp = buf_info.timestamp;
++		legacy->index = buf_info.index;
++	}
++	return rc;
++}
++
+ static long msm_buf_mngr_subdev_ioctl(struct v4l2_subdev *sd,
+ 	unsigned int cmd, void *arg)
+ {
+@@ -566,6 +642,14 @@ static long msm_buf_mngr_subdev_ioctl(struct v4l2_subdev *sd,
+ 		return rc;
+ 	}
+ 	switch (cmd) {
++	case VIDIOC_MSM_BUF_MNGR_LEGACY_GET_BUF:
++	case VIDIOC_MSM_BUF_MNGR_LEGACY_PUT_BUF:
++	case VIDIOC_MSM_BUF_MNGR_LEGACY_BUF_DONE:
++	case VIDIOC_MSM_BUF_MNGR_LEGACY_FLUSH:
++	case VIDIOC_MSM_BUF_MNGR_LEGACY_BUF_ERROR:
++		if (!msm_buf_mngr_is_argon_legacy())
++			return -ENOIOCTLCMD;
++		return msm_buf_mngr_legacy_ioctl(buf_mngr_dev, cmd, argp);
+ 	case VIDIOC_MSM_BUF_MNGR_IOCTL_CMD: {
+ 		struct msm_camera_private_ioctl_arg k_ioctl, *ptr;
+ 
+diff --git a/drivers/media/platform/msm/camera_v2/sensor/csid/msm_csid.c b/drivers/media/platform/msm/camera_v2/sensor/csid/msm_csid.c
+index 9d3184ee..5d3a5b73 100644
+--- a/drivers/media/platform/msm/camera_v2/sensor/csid/msm_csid.c
++++ b/drivers/media/platform/msm/camera_v2/sensor/csid/msm_csid.c
+@@ -713,6 +713,9 @@ static int32_t msm_csid_cmd(struct csid_device *csid_dev, void *arg)
+ 			cdata->cfg.csid_version);
+ 		break;
+ 	case CSID_TESTMODE_CFG: {
++		/* The factory HAL uses command 2 to release the CSI decoder. */
++		if (of_machine_is_compatible("nokia,argon"))
++			return msm_csid_release(csid_dev);
+ 		csid_dev->is_testmode = 1;
+ 		if (copy_from_user(&csid_dev->testmode_params,
+ 			(void __user *)cdata->cfg.csid_testmode_params,
+@@ -724,13 +727,16 @@ static int32_t msm_csid_cmd(struct csid_device *csid_dev, void *arg)
+ 		break;
+ 	}
+ 	case CSID_CFG: {
+-		struct msm_camera_csid_params csid_params;
++		struct msm_camera_csid_params csid_params = { 0 };
+ 		struct msm_camera_csid_vc_cfg *vc_cfg = NULL;
++		size_t size = sizeof(csid_params);
+ 		int i = 0;
+ 
++		if (of_machine_is_compatible("nokia,argon"))
++			size = offsetof(struct msm_camera_csid_params, csi_3p_sel);
+ 		if (copy_from_user(&csid_params,
+ 			(void __user *)cdata->cfg.csid_params,
+-			sizeof(struct msm_camera_csid_params))) {
++			size)) {
+ 			pr_err("%s: %d failed\n", __func__, __LINE__);
+ 			rc = -EFAULT;
+ 			break;
+diff --git a/drivers/media/platform/msm/camera_v2/sensor/csiphy/msm_csiphy.c b/drivers/media/platform/msm/camera_v2/sensor/csiphy/msm_csiphy.c
+index c9355235..16e8317c 100644
+--- a/drivers/media/platform/msm/camera_v2/sensor/csiphy/msm_csiphy.c
++++ b/drivers/media/platform/msm/camera_v2/sensor/csiphy/msm_csiphy.c
+@@ -2172,8 +2172,9 @@ static int32_t msm_csiphy_cmd(struct csiphy_device *csiphy_dev, void *arg)
+ {
+ 	int rc = 0;
+ 	struct csiphy_cfg_data *cdata = (struct csiphy_cfg_data *)arg;
+-	struct msm_camera_csiphy_params csiphy_params;
++	struct msm_camera_csiphy_params csiphy_params = { 0 };
+ 	struct msm_camera_csi_lane_params csi_lane_params;
++	size_t size = sizeof(csiphy_params);
+ 
+ 	if (!csiphy_dev || !cdata) {
+ 		pr_err("%s: csiphy_dev NULL\n", __func__);
+@@ -2185,9 +2186,11 @@ static int32_t msm_csiphy_cmd(struct csiphy_device *csiphy_dev, void *arg)
+ 		rc = msm_csiphy_init(csiphy_dev);
+ 		break;
+ 	case CSIPHY_CFG:
++		if (of_machine_is_compatible("nokia,argon"))
++			size = offsetof(struct msm_camera_csiphy_params, csi_3phase);
+ 		if (copy_from_user(&csiphy_params,
+ 			(void __user *)cdata->cfg.csiphy_params,
+-			sizeof(struct msm_camera_csiphy_params))) {
++			size)) {
+ 			pr_err("%s: %d failed\n", __func__, __LINE__);
+ 			rc = -EFAULT;
+ 			break;
+diff --git a/drivers/media/platform/msm/camera_v2/sensor/msm_sensor.c b/drivers/media/platform/msm/camera_v2/sensor/msm_sensor.c
+index 6f39956b..8aeb992d 100644
+--- a/drivers/media/platform/msm/camera_v2/sensor/msm_sensor.c
++++ b/drivers/media/platform/msm/camera_v2/sensor/msm_sensor.c
+@@ -340,6 +340,52 @@ static int msm_sensor_get_af_status(struct msm_sensor_ctrl_t *s_ctrl,
+ 	return 0;
+ }
+ 
++struct msm_legacy_sensor_cfg {
++	s32 cfgtype;
++	union {
++		struct msm_legacy_sensor_info sensor_info;
++		struct msm_sensor_init_params sensor_init_params;
++		u32 setting;
++	} cfg;
++};
++
++#define VIDIOC_MSM_SENSOR_LEGACY_CFG \
++	_IOWR('V', BASE_VIDIOC_PRIVATE + 1, struct msm_legacy_sensor_cfg)
++
++static int msm_sensor_legacy_config(struct msm_sensor_ctrl_t *s_ctrl,
++				    struct msm_legacy_sensor_cfg *legacy)
++{
++	struct sensorb_cfg_data data = {
++		.cfgtype = legacy->cfgtype,
++		.cfg.setting = (void *)(uintptr_t)legacy->cfg.setting,
++	};
++	int ret;
++
++	BUILD_BUG_ON(sizeof(*legacy) != 0x90);
++
++	switch (data.cfgtype) {
++	case CFG_GET_SENSOR_INFO:
++	case CFG_GET_SENSOR_INIT_PARAMS:
++	case CFG_POWER_UP:
++	case CFG_POWER_DOWN:
++	case CFG_WRITE_I2C_ARRAY:
++	case CFG_SET_STOP_STREAM_SETTING:
++		break;
++	default:
++		return -EINVAL;
++	}
++
++	ret = s_ctrl->func_tbl->sensor_config(s_ctrl, &data);
++	if (ret)
++		return ret;
++	if (data.cfgtype == CFG_GET_SENSOR_INFO)
++		msm_sensor_copy_legacy_info(&legacy->cfg.sensor_info,
++					    &data.cfg.sensor_info);
++	else if (data.cfgtype == CFG_GET_SENSOR_INIT_PARAMS)
++		legacy->cfg.sensor_init_params = data.cfg.sensor_init_params;
++	return 0;
++}
++
+ static long msm_sensor_subdev_ioctl(struct v4l2_subdev *sd,
+ 			unsigned int cmd, void *arg)
+ {
+@@ -352,6 +398,11 @@ static long msm_sensor_subdev_ioctl(struct v4l2_subdev *sd,
+ 		return -EBADF;
+ 	}
+ 	switch (cmd) {
++	case VIDIOC_MSM_SENSOR_LEGACY_CFG:
++		if (IS_ENABLED(CONFIG_64BIT) ||
++		    !of_machine_is_compatible("nokia,argon"))
++			return -ENOIOCTLCMD;
++		return msm_sensor_legacy_config(s_ctrl, argp);
+ 	case VIDIOC_MSM_SENSOR_CFG:
+ #ifdef CONFIG_COMPAT
+ 		if (is_compat_task())
+diff --git a/drivers/media/platform/msm/camera_v2/sensor/msm_sensor.h b/drivers/media/platform/msm/camera_v2/sensor/msm_sensor.h
+index 753e85a3..b1b69bed 100644
+--- a/drivers/media/platform/msm/camera_v2/sensor/msm_sensor.h
++++ b/drivers/media/platform/msm/camera_v2/sensor/msm_sensor.h
+@@ -35,6 +35,30 @@
+ #include "msm_camera_dt_util.h"
+ #include "msm_sd.h"
+ 
++struct msm_legacy_sensor_info {
++	char sensor_name[MAX_SENSOR_NAME];
++	u32 session_id;
++	s32 subdev_id[SUB_MODULE_OIS + 1];
++	s32 subdev_intf[SUB_MODULE_OIS + 1];
++	u8 is_mount_angle_valid;
++	u32 sensor_mount_angle;
++	s32 modes_supported;
++	enum camb_position_t position;
++};
++
++static inline void msm_sensor_copy_legacy_info(struct msm_legacy_sensor_info *dst,
++					      const struct msm_sensor_info_t *src)
++{
++	memcpy(dst->sensor_name, src->sensor_name, sizeof(dst->sensor_name));
++	dst->session_id = src->session_id;
++	memcpy(dst->subdev_id, src->subdev_id, sizeof(dst->subdev_id));
++	memcpy(dst->subdev_intf, src->subdev_intf, sizeof(dst->subdev_intf));
++	dst->is_mount_angle_valid = src->is_mount_angle_valid;
++	dst->sensor_mount_angle = src->sensor_mount_angle;
++	dst->modes_supported = src->modes_supported;
++	dst->position = src->position;
++}
++
+ #define DEFINE_MSM_MUTEX(mutexname) \
+ 	static struct mutex mutexname = __MUTEX_INITIALIZER(mutexname)
+ 
+diff --git a/drivers/media/platform/msm/camera_v2/sensor/msm_sensor_driver.c b/drivers/media/platform/msm/camera_v2/sensor/msm_sensor_driver.c
+index 4bc13d03..4fcec654 100644
+--- a/drivers/media/platform/msm/camera_v2/sensor/msm_sensor_driver.c
++++ b/drivers/media/platform/msm/camera_v2/sensor/msm_sensor_driver.c
+@@ -745,9 +745,56 @@ static int32_t msm_sensor_driver_is_special_support(
+ 	return rc;
+ }
+ 
+-/* static function definition */
++/* The Argon factory HAL sends the original 32-bit sensor probe layout. */
++struct msm_legacy_sensor_slave_info {
++	char sensor_name[MAX_SENSOR_NAME];
++	char eeprom_name[MAX_SENSOR_NAME];
++	char actuator_name[MAX_SENSOR_NAME];
++	char ois_name[MAX_SENSOR_NAME];
++	char flash_name[MAX_SENSOR_NAME];
++	enum msm_sensor_camera_id_t camera_id;
++	u16 slave_addr;
++	enum i2c_freq_mode_t i2c_freq_mode;
++	enum msm_camera_i2c_reg_addr_type addr_type;
++	u16 sensor_id_reg_addr;
++	u16 sensor_id;
++	struct msm_sensor_power_setting_array power_setting_array;
++	u8 is_init_params_valid;
++	struct msm_sensor_init_params sensor_init_params;
++	u8 is_flash_supported;
++	enum msm_sensor_output_format_t output_format;
++};
++
++static int msm_sensor_read_legacy_slave_info(void __user *setting,
++				struct msm_camera_sensor_slave_info *slave_info)
++{
++	struct msm_legacy_sensor_slave_info *legacy;
++
++	legacy = memdup_user(setting, sizeof(*legacy));
++	if (IS_ERR(legacy))
++		return PTR_ERR(legacy);
++
++	memcpy(slave_info->sensor_name, legacy->sensor_name, MAX_SENSOR_NAME);
++	memcpy(slave_info->eeprom_name, legacy->eeprom_name, MAX_SENSOR_NAME);
++	memcpy(slave_info->actuator_name, legacy->actuator_name, MAX_SENSOR_NAME);
++	memcpy(slave_info->ois_name, legacy->ois_name, MAX_SENSOR_NAME);
++	memcpy(slave_info->flash_name, legacy->flash_name, MAX_SENSOR_NAME);
++	slave_info->camera_id = legacy->camera_id;
++	slave_info->slave_addr = legacy->slave_addr;
++	slave_info->i2c_freq_mode = legacy->i2c_freq_mode;
++	slave_info->addr_type = legacy->addr_type;
++	slave_info->sensor_id_info.sensor_id_reg_addr = legacy->sensor_id_reg_addr;
++	slave_info->sensor_id_info.sensor_id = legacy->sensor_id;
++	slave_info->power_setting_array = legacy->power_setting_array;
++	slave_info->is_init_params_valid = legacy->is_init_params_valid;
++	slave_info->sensor_init_params = legacy->sensor_init_params;
++	slave_info->output_format = legacy->output_format;
++	kfree(legacy);
++	return 0;
++}
++
+ int32_t msm_sensor_driver_probe(void *setting,
+-	struct msm_sensor_info_t *probed_info, char *entity_name)
++	struct msm_sensor_info_t *probed_info, char *entity_name, bool legacy)
+ {
+ 	int32_t                              rc = 0;
+ 	struct msm_sensor_ctrl_t            *s_ctrl = NULL;
+@@ -770,6 +817,12 @@ int32_t msm_sensor_driver_probe(void *setting,
+ 	slave_info = kzalloc(sizeof(*slave_info), GFP_KERNEL);
+ 	if (!slave_info)
+ 		return -ENOMEM;
++	if (legacy) {
++		rc = msm_sensor_read_legacy_slave_info((void __user *)setting,
++						      slave_info);
++		if (rc)
++			goto free_slave_info;
++	} else
+ #ifdef CONFIG_COMPAT
+ 	if (is_compat_task()) {
+ 		struct msm_camera_sensor_slave_info32 *slave_info32 =
+@@ -923,17 +976,12 @@ int32_t msm_sensor_driver_probe(void *setting,
+ 		}
+ 	}
+ 
+-	if (strlen(slave_info->sensor_name) >= MAX_SENSOR_NAME ||
+-		strlen(slave_info->eeprom_name) >= MAX_SENSOR_NAME ||
+-		strlen(slave_info->actuator_name) >= MAX_SENSOR_NAME ||
+-		strlen(slave_info->ois_name) >= MAX_SENSOR_NAME) {
+-		pr_err("failed: name len greater than 32.\n");
+-		pr_err("sensor name len:%zu, eeprom name len: %zu.\n",
+-			strlen(slave_info->sensor_name),
+-			strlen(slave_info->eeprom_name));
+-		pr_err("actuator name len: %zu, ois name len:%zu.\n",
+-			strlen(slave_info->actuator_name),
+-			strlen(slave_info->ois_name));
++	if (!memchr(slave_info->sensor_name, 0, MAX_SENSOR_NAME) ||
++	    !memchr(slave_info->eeprom_name, 0, MAX_SENSOR_NAME) ||
++	    !memchr(slave_info->actuator_name, 0, MAX_SENSOR_NAME) ||
++	    !memchr(slave_info->ois_name, 0, MAX_SENSOR_NAME) ||
++	    !memchr(slave_info->flash_name, 0, MAX_SENSOR_NAME)) {
++		pr_err("sensor probe names must be terminated\n");
+ 		rc = -EINVAL;
+ 		goto free_slave_info;
+ 	}
+diff --git a/drivers/media/platform/msm/camera_v2/sensor/msm_sensor_driver.h b/drivers/media/platform/msm/camera_v2/sensor/msm_sensor_driver.h
+index 28e43367..face4639 100644
+--- a/drivers/media/platform/msm/camera_v2/sensor/msm_sensor_driver.h
++++ b/drivers/media/platform/msm/camera_v2/sensor/msm_sensor_driver.h
+@@ -16,6 +16,6 @@
+ #include "msm_sensor.h"
+ 
+ int32_t msm_sensor_driver_probe(void *setting,
+-	struct msm_sensor_info_t *probed_info, char *entity_name);
++	struct msm_sensor_info_t *probed_info, char *entity_name, bool legacy);
+ 
+ #endif
+diff --git a/drivers/media/platform/msm/camera_v2/sensor/msm_sensor_init.c b/drivers/media/platform/msm/camera_v2/sensor/msm_sensor_init.c
+index acab45e5..0a082368 100644
+--- a/drivers/media/platform/msm/camera_v2/sensor/msm_sensor_init.c
++++ b/drivers/media/platform/msm/camera_v2/sensor/msm_sensor_init.c
+@@ -12,6 +12,8 @@
+ 
+ #define pr_fmt(fmt) "MSM-SENSOR-INIT %s:%d " fmt "\n", __func__, __LINE__
+ 
++#include <linux/of.h>
++
+ /* Header files */
+ #include "msm_sensor_init.h"
+ #include "msm_sensor_driver.h"
+@@ -58,10 +60,9 @@ static int msm_sensor_wait_for_probe_done(struct msm_sensor_init_t *s_init)
+ 
+ /* Static function definition */
+ static int32_t msm_sensor_driver_cmd(struct msm_sensor_init_t *s_init,
+-	void *arg)
++	struct sensor_init_cfg_data *cfg, bool legacy)
+ {
+ 	int32_t                      rc = 0;
+-	struct sensor_init_cfg_data *cfg = (struct sensor_init_cfg_data *)arg;
+ 
+ 	/* Validate input parameters */
+ 	if (!s_init || !cfg) {
+@@ -75,7 +76,7 @@ static int32_t msm_sensor_driver_cmd(struct msm_sensor_init_t *s_init,
+ 		s_init->module_init_status = 0;
+ 		rc = msm_sensor_driver_probe(cfg->cfg.setting,
+ 			&cfg->probed_info,
+-			cfg->entity_name);
++			cfg->entity_name, legacy);
+ 		mutex_unlock(&s_init->imutex);
+ 		if (rc < 0)
+ 			pr_err_ratelimited("%s failed (non-fatal) rc %d",
+@@ -99,6 +100,35 @@ static int32_t msm_sensor_driver_cmd(struct msm_sensor_init_t *s_init,
+ 	return rc;
+ }
+ 
++struct msm_legacy_sensor_init_cfg {
++	u32 cfgtype;
++	struct msm_legacy_sensor_info probed_info;
++	char entity_name[MAX_SENSOR_NAME];
++	u32 setting;
++};
++
++#define VIDIOC_MSM_SENSOR_INIT_LEGACY_CFG \
++	_IOWR('V', BASE_VIDIOC_PRIVATE + 10, struct msm_legacy_sensor_init_cfg)
++
++static int msm_sensor_legacy_init(struct msm_sensor_init_t *s_init,
++				  struct msm_legacy_sensor_init_cfg *legacy)
++{
++	struct sensor_init_cfg_data data = {
++		.cfgtype = legacy->cfgtype,
++		.cfg.setting = (void *)(uintptr_t)legacy->setting,
++	};
++	int ret = msm_sensor_driver_cmd(s_init, &data, true);
++
++	BUILD_BUG_ON(sizeof(*legacy) != 0xb4);
++
++	if (ret || data.cfgtype != CFG_SINIT_PROBE)
++		return ret;
++
++	msm_sensor_copy_legacy_info(&legacy->probed_info, &data.probed_info);
++	memcpy(legacy->entity_name, data.entity_name, sizeof(legacy->entity_name));
++	return 0;
++}
++
+ static long msm_sensor_init_subdev_ioctl(struct v4l2_subdev *sd,
+ 	unsigned int cmd, void *arg)
+ {
+@@ -115,7 +145,13 @@ static long msm_sensor_init_subdev_ioctl(struct v4l2_subdev *sd,
+ 
+ 	switch (cmd) {
+ 	case VIDIOC_MSM_SENSOR_INIT_CFG:
+-		rc = msm_sensor_driver_cmd(s_init, arg);
++		rc = msm_sensor_driver_cmd(s_init, arg, false);
++		break;
++	case VIDIOC_MSM_SENSOR_INIT_LEGACY_CFG:
++		if (IS_ENABLED(CONFIG_64BIT) ||
++		    !of_machine_is_compatible("nokia,argon"))
++			return -ENOIOCTLCMD;
++		rc = msm_sensor_legacy_init(s_init, arg);
+ 		break;
+ 
+ 	default:
+diff --git a/drivers/media/platform/msm/vidc_3x/hfi_response_handler.c b/drivers/media/platform/msm/vidc_3x/hfi_response_handler.c
+index f6499e15..f9458ff3 100644
+--- a/drivers/media/platform/msm/vidc_3x/hfi_response_handler.c
++++ b/drivers/media/platform/msm/vidc_3x/hfi_response_handler.c
+@@ -25,7 +25,7 @@
+ static enum vidc_status hfi_parse_init_done_properties(
+ 		struct msm_vidc_capability *capability,
+ 		u32 num_sessions, u8 *data_ptr, u32 num_properties,
+-		u32 rem_bytes, u32 codec, u32 domain);
++		u32 rem_bytes, u32 codecs, u32 domain, bool per_session);
+ 
+ static enum vidc_status hfi_map_err_status(u32 hfi_err)
+ {
+@@ -679,6 +679,8 @@ static int hfi_fill_codec_info(u8 *data_ptr,
+ 	}
+ 	sys_init_done->codec_count = codec_count;
+ 
++	if (!rem_size)
++		return size;
+ 	if (!validate_pkt_size(rem_size, sizeof(u32)))
+ 		return -E2BIG;
+ 	prop_id = *((u32 *)(orig_data_ptr + size));
+@@ -730,7 +732,7 @@ enum vidc_status hfi_process_session_init_done_prop_read(
+ 	status = hfi_parse_init_done_properties(
+ 			capability, 1, data_ptr, num_properties, rem_bytes,
+ 			vidc_get_hfi_codec(capability->codec),
+-			vidc_get_hfi_domain(capability->domain));
++			vidc_get_hfi_domain(capability->domain), true);
+ 	if (status) {
+ 		dprintk(VIDC_ERR, "%s: parse status 0x%x\n", __func__, status);
+ 		return status;
+@@ -777,7 +779,7 @@ static int copy_caps_to_sessions(struct hfi_capability_supported *cap,
+ static int copy_alloc_mode_to_sessions(
+ 		struct hfi_buffer_alloc_mode_supported *prop,
+ 		struct msm_vidc_capability *capabilities,
+-		u32 num_sessions, u32 codecs, u32 domain)
++		u32 num_sessions, u32 codecs, u32 domain, bool per_session)
+ {
+ 	u32 i = 0, j = 0;
+ 	struct msm_vidc_capability *capability;
+@@ -800,7 +802,7 @@ static int copy_alloc_mode_to_sessions(
+ 			sess_domain =
+ 				vidc_get_hfi_domain(capability->domain);
+ 
+-		if (!(sess_codec & codecs && sess_domain & domain))
++		if (!per_session && (!(sess_codec & codecs) || !(sess_domain & domain)))
+ 			continue;
+ 
+ 		for (j = 0; j < prop->num_entries; j++) {
+@@ -845,7 +847,7 @@ static int copy_alloc_mode_to_sessions(
+ static enum vidc_status hfi_parse_init_done_properties(
+ 		struct msm_vidc_capability *capabilities,
+ 		u32 num_sessions, u8 *data_ptr, u32 num_properties,
+-		u32 rem_bytes, u32 codecs, u32 domain)
++		u32 rem_bytes, u32 codecs, u32 domain, bool per_session)
+ {
+ 	enum vidc_status status = VIDC_ERR_NONE;
+ 	u32 prop_id, next_offset;
+@@ -904,10 +906,18 @@ static enum vidc_status hfi_parse_init_done_properties(
+ 				prop->num_capabilities *
+ 				sizeof(struct hfi_capability_supported);
+ 
+-			copy_caps_to_sessions(&prop->rg_data[0],
+-					prop->num_capabilities,
+-					capabilities, num_sessions,
+-					codecs, domain);
++			if (per_session) {
++				u32 i;
++
++				/* SESSION_INIT_DONE applies to its session without a mask. */
++				for (i = 0; i < prop->num_capabilities; i++)
++					copy_cap_prop(&prop->rg_data[i], capabilities);
++			} else {
++				copy_caps_to_sessions(&prop->rg_data[0],
++						      prop->num_capabilities,
++						      capabilities, num_sessions,
++						      codecs, domain);
++			}
+ 			num_properties--;
+ 			break;
+ 		}
+@@ -1089,7 +1099,7 @@ static enum vidc_status hfi_parse_init_done_properties(
+ 
+ 			copy_alloc_mode_to_sessions(prop,
+ 					capabilities, num_sessions,
+-					codecs, domain);
++					codecs, domain, per_session);
+ 
+ 			num_properties--;
+ 			break;
+@@ -1168,7 +1178,7 @@ enum vidc_status hfi_process_sys_init_done_prop_read(
+ 	status = hfi_parse_init_done_properties(
+ 			sys_init_done->capabilities,
+ 			VIDC_MAX_SESSIONS, data_ptr, num_properties,
+-			rem_bytes, codecs, domain);
++			rem_bytes, codecs, domain, false);
+ 	if (status) {
+ 		dprintk(VIDC_ERR, "%s: parse status %#x\n",
+ 			__func__, status);
+diff --git a/drivers/media/platform/msm/vidc_3x/msm_smem.c b/drivers/media/platform/msm/vidc_3x/msm_smem.c
+index a6d54765..5fb45bc0 100644
+--- a/drivers/media/platform/msm/vidc_3x/msm_smem.c
++++ b/drivers/media/platform/msm/vidc_3x/msm_smem.c
+@@ -95,8 +95,12 @@ static int get_device_address(struct smem_client *smem_client,
+ 			align, *iova, *buffer_size);
+ 
+ 		/* Map a scatterlist into an SMMU */
+-		rc = msm_dma_map_sg_lazy(cb->dev, table->sgl, table->nents,
+-				DMA_BIDIRECTIONAL, buf);
++		if (cb->attach_when_powered)
++			rc = msm_dma_map_sg(cb->dev, table->sgl, table->nents,
++					    DMA_BIDIRECTIONAL, buf);
++		else
++			rc = msm_dma_map_sg_lazy(cb->dev, table->sgl, table->nents,
++						 DMA_BIDIRECTIONAL, buf);
+ 		if (rc != table->nents) {
+ 			dprintk(VIDC_ERR,
+ 				"Mapping failed with rc(%d), expected rc(%d)\n",
+diff --git a/drivers/media/platform/msm/vidc_3x/msm_v4l2_vidc.c b/drivers/media/platform/msm/vidc_3x/msm_v4l2_vidc.c
+index 9d05086c..f51457d3 100644
+--- a/drivers/media/platform/msm/vidc_3x/msm_v4l2_vidc.c
++++ b/drivers/media/platform/msm/vidc_3x/msm_v4l2_vidc.c
+@@ -116,28 +116,205 @@ int msm_v4l2_g_fmt(struct file *file, void *fh,
+ 	return msm_vidc_g_fmt((void *)vidc_inst, f);
+ }
+ 
++/* Private control offsets used by the Nokia factory Linux 3.10 codec. */
++static const u32 venus_legacy_controls[] = {
++	[1] = V4L2_CID_MPEG_VIDC_VIDEO_KEEP_ASPECT_RATIO,
++	[2] = V4L2_CID_MPEG_VIDC_VIDEO_POST_LOOP_DEBLOCKER_MODE,
++	[3] = V4L2_CID_MPEG_VIDC_VIDEO_DIVX_FORMAT,
++	[4] = V4L2_CID_MPEG_VIDC_VIDEO_MB_ERROR_MAP_REPORTING,
++	[5] = V4L2_CID_MPEG_VIDC_VIDEO_CONTINUE_DATA_TRANSFER,
++	[6] = V4L2_CID_MPEG_VIDC_VIDEO_STREAM_FORMAT,
++	[7] = V4L2_CID_MPEG_VIDC_VIDEO_OUTPUT_ORDER,
++	[9] = V4L2_CID_MPEG_VIDC_VIDEO_IDR_PERIOD,
++	[10] = V4L2_CID_MPEG_VIDC_VIDEO_NUM_P_FRAMES,
++	[11] = V4L2_CID_MPEG_VIDC_VIDEO_NUM_B_FRAMES,
++	[12] = V4L2_CID_MPEG_VIDC_VIDEO_REQUEST_IFRAME,
++	[13] = V4L2_CID_MPEG_VIDC_VIDEO_RATE_CONTROL,
++	[14] = V4L2_CID_MPEG_VIDC_VIDEO_ROTATION,
++	[17] = V4L2_CID_MPEG_VIDC_VIDEO_AIR_MBS,
++	[18] = V4L2_CID_MPEG_VIDC_VIDEO_AIR_REF,
++	[19] = V4L2_CID_MPEG_VIDC_VIDEO_CIR_MBS,
++	[20] = V4L2_CID_MPEG_VIDC_VIDEO_H263_PROFILE,
++	[21] = V4L2_CID_MPEG_VIDC_VIDEO_H263_LEVEL,
++	[23] = V4L2_CID_MPEG_VIDC_VIDEO_SYNC_FRAME_DECODE,
++	[24] = V4L2_CID_MPEG_VIDC_VIDEO_SECURE,
++	[25] = V4L2_CID_MPEG_VIDC_VIDEO_EXTRADATA,
++	[26] = V4L2_CID_MPEG_VIDC_SET_PERF_LEVEL,
++	[27] = V4L2_CID_MPEG_VIDEO_MULTI_SLICE_GOB,
++	[28] = V4L2_CID_MPEG_VIDEO_MULTI_SLICE_DELIVERY_MODE,
++	[29] = V4L2_CID_MPEG_VIDC_VIDEO_H264_VUI_TIMING_INFO,
++	[30] = V4L2_CID_MPEG_VIDC_VIDEO_ALLOC_MODE_INPUT,
++	[31] = V4L2_CID_MPEG_VIDC_VIDEO_ALLOC_MODE_OUTPUT,
++	[32] = V4L2_CID_MPEG_VIDC_VIDEO_FRAME_ASSEMBLY,
++	[33] = V4L2_CID_MPEG_VIDC_VIDEO_VP8_PROFILE_LEVEL,
++	[34] = V4L2_CID_MPEG_VIDC_VIDEO_H264_VUI_BITSTREAM_RESTRICT,
++	[35] = V4L2_CID_MPEG_VIDC_VIDEO_PRESERVE_TEXT_QUALITY,
++	[36] = V4L2_CID_MPEG_VIDC_VIDEO_DEINTERLACE,
++	[37] = V4L2_CID_MPEG_VIDC_VIDEO_MPEG4_TIME_RESOLUTION,
++	[38] = V4L2_CID_MPEG_VIDC_VIDEO_STREAM_OUTPUT_MODE,
++	[39] = V4L2_CID_MPEG_VIDC_VIDEO_SCS_THRESHOLD,
++	[40] = V4L2_CID_MPEG_VIDC_VIDEO_MPEG2_LEVEL,
++	[41] = V4L2_CID_MPEG_VIDC_VIDEO_MPEG2_PROFILE,
++	[42] = V4L2_CID_MPEG_VIDC_VIDEO_REQUEST_SEQ_HEADER,
++	[43] = V4L2_CID_MPEG_VIDC_VIDEO_MVC_BUFFER_LAYOUT,
++	[44] = V4L2_CID_MPEG_VIDC_VIDEO_VP8_MIN_QP,
++	[45] = V4L2_CID_MPEG_VIDC_VIDEO_VP8_MAX_QP,
++	[46] = V4L2_CID_MPEG_VIDC_VIDEO_CONCEAL_COLOR,
++	[47] = V4L2_CID_MPEG_VIDC_VIDEO_LTRMODE,
++	[48] = V4L2_CID_MPEG_VIDC_VIDEO_LTRCOUNT,
++	[49] = V4L2_CID_MPEG_VIDC_VIDEO_USELTRFRAME,
++	[50] = V4L2_CID_MPEG_VIDC_VIDEO_MARKLTRFRAME,
++	[51] = V4L2_CID_MPEG_VIDC_VIDEO_HIER_P_NUM_LAYERS,
++	[52] = V4L2_CID_MPEG_VIDC_VIDEO_RATE_CONTROL_TIMESTAMP_MODE,
++	[53] = V4L2_CID_MPEG_VIDC_VIDEO_ENABLE_INITIAL_QP,
++	[54] = V4L2_CID_MPEG_VIDC_VIDEO_I_FRAME_QP,
++	[55] = V4L2_CID_MPEG_VIDC_VIDEO_P_FRAME_QP,
++	[56] = V4L2_CID_MPEG_VIDC_VIDEO_B_FRAME_QP,
++	[57] = V4L2_CID_MPEG_VIDC_VIDEO_IFRAME_X_RANGE,
++	[58] = V4L2_CID_MPEG_VIDC_VIDEO_PFRAME_X_RANGE,
++	[59] = V4L2_CID_MPEG_VIDC_VIDEO_BFRAME_X_RANGE,
++	[60] = V4L2_CID_MPEG_VIDC_VIDEO_IFRAME_Y_RANGE,
++	[61] = V4L2_CID_MPEG_VIDC_VIDEO_PFRAME_Y_RANGE,
++	[62] = V4L2_CID_MPEG_VIDC_VIDEO_BFRAME_Y_RANGE,
++	[63] = V4L2_CID_MPEG_VIDC_VIDEO_VPX_ERROR_RESILIENCE,
++	[64] = V4L2_CID_MPEG_VIDC_VIDEO_BUFFER_SIZE_LIMIT,
++	[65] = V4L2_CID_MPEG_VIDC_VIDEO_HEVC_PROFILE,
++	[66] = V4L2_CID_MPEG_VIDC_VIDEO_HEVC_TIER_LEVEL,
++	[67] = V4L2_CID_MPEG_VIDC_VIDEO_H264_NAL_SVC,
++	[68] = V4L2_CID_MPEG_VIDC_VIDEO_PERF_MODE,
++	[69] = V4L2_CID_MPEG_VIDC_VIDEO_HIER_B_NUM_LAYERS,
++	[70] = V4L2_CID_MPEG_VIDC_VIDEO_SECURE_SCALING_THRESHOLD,
++	[71] = V4L2_CID_MPEG_VIDC_VIDEO_NON_SECURE_OUTPUT2,
++	[72] = V4L2_CID_MPEG_VIDC_VIDEO_HYBRID_HIERP_MODE,
++	[73] = V4L2_CID_MPEG_VIDC_VIDEO_PRIORITY,
++	[75] = V4L2_CID_MPEG_VIDC_VIDEO_OPERATING_RATE,
++};
++
++static bool venus_has_legacy_v4l2(struct msm_vidc_inst *inst)
++{
++	return of_property_read_bool(inst->core->resources.pdev->dev.of_node,
++				     "qcom,venus-legacy-v4l2");
++}
++
++static u32 venus_legacy_ctrl_id(u32 id)
++{
++	u32 offset = id - V4L2_CID_MPEG_MSM_VIDC_BASE;
++
++	if (id < V4L2_CID_MPEG_MSM_VIDC_BASE || offset >= 0x1000)
++		return id;
++	if (offset >= ARRAY_SIZE(venus_legacy_controls))
++		return 0;
++	return venus_legacy_controls[offset];
++}
++
++/* The factory codec predates the timestamp-source and LAST flags. */
++static const struct {
++	u32 legacy;
++	u32 native;
++} venus_legacy_buffer_flags[] = {
++	{ 0x00010000, V4L2_QCOM_BUF_FLAG_CODECCONFIG },
++	{ 0x00020000, V4L2_QCOM_BUF_FLAG_EOSEQ },
++	{ 0x00040000, V4L2_QCOM_BUF_TIMESTAMP_INVALID },
++	{ 0x00080000, V4L2_QCOM_BUF_FLAG_IDRFRAME },
++	{ 0x00100000, V4L2_QCOM_BUF_FLAG_DECODEONLY },
++	{ 0x00200000, V4L2_QCOM_BUF_DATA_CORRUPT },
++	{ 0x00400000, V4L2_QCOM_BUF_DROP_FRAME },
++	{ 0x00800000, V4L2_QCOM_BUF_INPUT_UNSUPPORTED },
++	{ 0x01000000, V4L2_QCOM_BUF_FLAG_EOS },
++	{ 0x08000000, V4L2_QCOM_BUF_FLAG_READONLY },
++	{ 0x10000000, V4L2_MSM_VIDC_BUF_START_CODE_NOT_FOUND },
++	{ 0x20000000, V4L2_MSM_BUF_FLAG_YUV_601_709_CLAMP },
++	{ 0x40000000, V4L2_MSM_BUF_FLAG_MBAFF },
++};
++
++static u32 venus_convert_buffer_flags(u32 flags, bool from_legacy)
++{
++	u32 converted = flags & (GENMASK(15, 0) &
++				  ~(V4L2_QCOM_BUF_END_OF_SUBFRAME |
++				    V4L2_MSM_BUF_FLAG_MBAFF));
++	unsigned int i;
++
++	for (i = 0; i < ARRAY_SIZE(venus_legacy_buffer_flags); i++) {
++		u32 legacy = venus_legacy_buffer_flags[i].legacy;
++		u32 native = venus_legacy_buffer_flags[i].native;
++
++		if (flags & (from_legacy ? legacy : native))
++			converted |= from_legacy ? native : legacy;
++	}
++	return converted;
++}
++
+ int msm_v4l2_s_ctrl(struct file *file, void *fh,
+ 					struct v4l2_control *a)
+ {
+ 	struct msm_vidc_inst *vidc_inst = get_vidc_inst(file, fh);
++	struct v4l2_control ctrl = *a;
++	int ret;
+ 
+-	return msm_vidc_s_ctrl((void *)vidc_inst, a);
++	if (!venus_has_legacy_v4l2(vidc_inst))
++		return msm_vidc_s_ctrl(vidc_inst, a);
++	ctrl.id = venus_legacy_ctrl_id(ctrl.id);
++	if (!ctrl.id)
++		return -EINVAL;
++	ret = msm_vidc_s_ctrl(vidc_inst, &ctrl);
++	if (!ret)
++		a->value = ctrl.value;
++	return ret;
+ }
+ 
+ int msm_v4l2_g_ctrl(struct file *file, void *fh,
+ 					struct v4l2_control *a)
+ {
+ 	struct msm_vidc_inst *vidc_inst = get_vidc_inst(file, fh);
++	struct v4l2_control ctrl = *a;
++	int ret;
+ 
+-	return msm_vidc_g_ctrl((void *)vidc_inst, a);
++	if (!venus_has_legacy_v4l2(vidc_inst))
++		return msm_vidc_g_ctrl(vidc_inst, a);
++	ctrl.id = venus_legacy_ctrl_id(ctrl.id);
++	if (!ctrl.id)
++		return -EINVAL;
++	ret = msm_vidc_g_ctrl(vidc_inst, &ctrl);
++	if (!ret)
++		a->value = ctrl.value;
++	return ret;
+ }
+ 
+ int msm_v4l2_s_ext_ctrl(struct file *file, void *fh,
+ 					struct v4l2_ext_controls *a)
+ {
+ 	struct msm_vidc_inst *vidc_inst = get_vidc_inst(file, fh);
++	u32 *legacy_ids;
++	unsigned int i;
++	int ret;
++
++	if (!venus_has_legacy_v4l2(vidc_inst) || !a->count)
++		return msm_vidc_s_ext_ctrl(vidc_inst, a);
++
++	legacy_ids = kmalloc_array(a->count, sizeof(*legacy_ids), GFP_KERNEL);
++	if (!legacy_ids)
++		return -ENOMEM;
+ 
+-	return msm_vidc_s_ext_ctrl((void *)vidc_inst, a);
++	for (i = 0; i < a->count; i++) {
++		u32 id = venus_legacy_ctrl_id(a->controls[i].id);
++
++		if (!id) {
++			a->error_idx = i;
++			ret = -EINVAL;
++			goto restore_ids;
++		}
++		legacy_ids[i] = a->controls[i].id;
++		a->controls[i].id = id;
++	}
++	ret = msm_vidc_s_ext_ctrl(vidc_inst, a);
++
++restore_ids:
++	while (i) {
++		i--;
++		a->controls[i].id = legacy_ids[i];
++	}
++	kfree(legacy_ids);
++	return ret;
+ }
+ 
+ int msm_v4l2_reqbufs(struct file *file, void *fh,
+@@ -163,13 +340,26 @@ int msm_v4l2_prepare_buf(struct file *file, void *fh,
+ int msm_v4l2_qbuf(struct file *file, void *fh,
+ 				struct v4l2_buffer *b)
+ {
+-	return msm_vidc_qbuf(get_vidc_inst(file, fh), b);
++	struct msm_vidc_inst *inst = get_vidc_inst(file, fh);
++	int ret;
++
++	if (!venus_has_legacy_v4l2(inst))
++		return msm_vidc_qbuf(inst, b);
++	b->flags = venus_convert_buffer_flags(b->flags, true);
++	ret = msm_vidc_qbuf(inst, b);
++	b->flags = venus_convert_buffer_flags(b->flags, false);
++	return ret;
+ }
+ 
+ int msm_v4l2_dqbuf(struct file *file, void *fh,
+ 				struct v4l2_buffer *b)
+ {
+-	return msm_vidc_dqbuf(get_vidc_inst(file, fh), b);
++	struct msm_vidc_inst *inst = get_vidc_inst(file, fh);
++	int ret = msm_vidc_dqbuf(inst, b);
++
++	if (!ret && venus_has_legacy_v4l2(inst))
++		b->flags = venus_convert_buffer_flags(b->flags, false);
++	return ret;
+ }
+ 
+ int msm_v4l2_streamon(struct file *file, void *fh,
+diff --git a/drivers/media/platform/msm/vidc_3x/msm_vdec.c b/drivers/media/platform/msm/vidc_3x/msm_vdec.c
+index 2ff610a6..e8a8ea56 100644
+--- a/drivers/media/platform/msm/vidc_3x/msm_vdec.c
++++ b/drivers/media/platform/msm/vidc_3x/msm_vdec.c
+@@ -1127,6 +1127,11 @@ int msm_vdec_g_fmt(struct msm_vidc_inst *inst, struct v4l2_format *f)
+ 	if (inst->in_reconfig) {
+ 		inst->prop.height[OUTPUT_PORT] = inst->reconfig_height;
+ 		inst->prop.width[OUTPUT_PORT] = inst->reconfig_width;
++		if (msm_comm_get_stream_output_mode(inst) ==
++		    HAL_VIDEO_DECODER_PRIMARY) {
++			inst->prop.height[CAPTURE_PORT] = inst->reconfig_height;
++			inst->prop.width[CAPTURE_PORT] = inst->reconfig_width;
++		}
+ 
+ 		rc = msm_vidc_check_session_supported(inst);
+ 		if (rc) {
+@@ -1347,6 +1352,12 @@ int msm_vdec_s_fmt(struct msm_vidc_inst *inst, struct v4l2_format *f)
+ 			goto err_invalid_fmt;
+ 		}
+ 
++		if (msm_comm_get_stream_output_mode(inst) ==
++		    HAL_VIDEO_DECODER_PRIMARY) {
++			inst->prop.width[CAPTURE_PORT] = inst->prop.width[OUTPUT_PORT];
++			inst->prop.height[CAPTURE_PORT] = inst->prop.height[OUTPUT_PORT];
++		}
++
+ 		rc = msm_vidc_check_session_supported(inst);
+ 		if (rc) {
+ 			dprintk(VIDC_ERR,
+@@ -1506,8 +1517,11 @@ static int msm_vdec_queue_setup(struct vb2_queue *q,
+ 			*num_buffers = MIN_NUM_OUTPUT_BUFFERS_HEVC;
+ 
+ 		for (i = 0; i < *num_planes; i++) {
+-			sizes[i] = get_frame_size(inst,
+-					&inst->fmts[OUTPUT_PORT], q->type, i);
++			/* Use the size already returned by S_FMT and G_FMT. */
++			sizes[i] = inst->bufq[OUTPUT_PORT].plane_sizes[i];
++			if (!sizes[i])
++				sizes[i] = get_frame_size(inst,
++						&inst->fmts[OUTPUT_PORT], q->type, i);
+ 		}
+ 		rc = set_actual_buffer_count(inst, *num_buffers,
+ 			HAL_BUFFER_INPUT);
+diff --git a/drivers/media/platform/msm/vidc_3x/msm_vidc_common.c b/drivers/media/platform/msm/vidc_3x/msm_vidc_common.c
+index af2514c6..ceedae58 100644
+--- a/drivers/media/platform/msm/vidc_3x/msm_vidc_common.c
++++ b/drivers/media/platform/msm/vidc_3x/msm_vidc_common.c
+@@ -15,6 +15,7 @@
+ #include <linux/sched.h>
+ #include <linux/slab.h>
+ #include <linux/kernel.h>
++#include <linux/of.h>
+ #include <linux/bitops.h>
+ #include <soc/qcom/subsystem_restart.h>
+ #include <soc/qcom/boot_stats.h>
+@@ -1016,7 +1017,9 @@ static void handle_session_init_done(enum hal_command_response cmd, void *data)
+ 
+ 	/* check if capabilities are available for this session */
+ 	for (i = 0; i < VIDC_MAX_SESSIONS; i++) {
+-		if (core->capabilities[i].codec ==
++		if (core->capabilities[i].width.max &&
++		    core->capabilities[i].height.max &&
++		    core->capabilities[i].codec ==
+ 				get_hal_codec(codec) &&
+ 			core->capabilities[i].domain ==
+ 				get_hal_domain(inst->session_type)) {
+@@ -1048,6 +1051,12 @@ static void handle_session_init_done(enum hal_command_response cmd, void *data)
+ 		memcpy(&inst->capability, capability,
+ 			sizeof(struct msm_vidc_capability));
+ 	}
++	/* This firmware advertises one less than the maximum at 1080p. */
++	if (inst->capability.mbs_per_frame.max == 8159 &&
++	    of_property_read_bool(core->resources.pdev->dev.of_node,
++				  "qcom,venus-1080p-mb-count-quirk"))
++		inst->capability.mbs_per_frame.max = 8160;
++
+ 	inst->capability.pixelprocess_capabilities =
+ 		call_hfi_op(hdev, get_core_capabilities, hdev->hfi_device_data);
+ 
+@@ -3497,6 +3506,22 @@ int msm_vidc_comm_cmd(void *instance, union msm_v4l2_cmd *cmd)
+ 
+ 
+ 	switch (which_cmd) {
++	case V4L2_DEC_CMD_STOP:
++		if (!of_property_read_bool(core->resources.pdev->dev.of_node,
++					   "qcom,venus-legacy-v4l2"))
++			return -ENOTSUPP;
++		if (core->state != VIDC_CORE_INVALID &&
++		    inst->state == MSM_VIDC_CORE_INVALID)
++			rc = msm_comm_kill_session(inst);
++		msm_comm_release_scratch_buffers(inst, false);
++		msm_comm_release_persist_buffers(inst);
++		if (inst->state >= MSM_VIDC_OPEN &&
++		    inst->state < MSM_VIDC_CLOSE_DONE &&
++		    core->state != VIDC_CORE_INVALID)
++			rc = msm_comm_try_state(inst, MSM_VIDC_CLOSE_DONE);
++		/* The factory codec joins its poll thread before closing the fd. */
++		msm_vidc_queue_v4l2_event(inst, V4L2_EVENT_MSM_VIDC_CLOSE_DONE);
++		break;
+ 	case V4L2_QCOM_CMD_FLUSH:
+ 		if (core->state != VIDC_CORE_INVALID &&
+ 			inst->state ==  MSM_VIDC_CORE_INVALID) {
+diff --git a/drivers/media/platform/msm/vidc_3x/msm_vidc_res_parse.c b/drivers/media/platform/msm/vidc_3x/msm_vidc_res_parse.c
+index f2c93cd9..cf877ac9 100644
+--- a/drivers/media/platform/msm/vidc_3x/msm_vidc_res_parse.c
++++ b/drivers/media/platform/msm/vidc_3x/msm_vidc_res_parse.c
+@@ -1116,6 +1116,8 @@ int read_platform_resources_from_dt(
+ 			&res->hfi_version);
+ 	if (rc)
+ 		dprintk(VIDC_DBG, "HFI packetization will default to legacy\n");
++	res->legacy_hfi = of_property_read_bool(pdev->dev.of_node,
++					       "qcom,venus-legacy-hfi");
+ 
+ 	rc = msm_vidc_load_platform_version_table(res);
+ 	if (rc)
+@@ -1413,6 +1415,40 @@ int msm_vidc_smmu_fault_handler(struct iommu_domain *domain,
+ 	return -EINVAL;
+ }
+ 
++void msm_vidc_detach_powered_context_banks(struct msm_vidc_platform_resources *res)
++{
++	struct context_bank_info *cb;
++
++	list_for_each_entry(cb, &res->context_banks, list) {
++		if (!cb->attach_when_powered || !cb->mapping)
++			continue;
++		arm_iommu_detach_device(cb->dev);
++		arm_iommu_release_mapping(cb->mapping);
++		cb->mapping = NULL;
++	}
++}
++
++int msm_vidc_attach_powered_context_banks(struct msm_vidc_platform_resources *res)
++{
++	struct msm_vidc_core *core = dev_get_drvdata(&res->pdev->dev);
++	struct context_bank_info *cb;
++	int rc;
++
++	list_for_each_entry(cb, &res->context_banks, list) {
++		if (!cb->attach_when_powered || cb->mapping)
++			continue;
++		rc = msm_vidc_setup_context_bank(cb, cb->dev);
++		if (rc) {
++			cb->mapping = NULL;
++			msm_vidc_detach_powered_context_banks(res);
++			return rc;
++		}
++		iommu_set_fault_handler(cb->mapping->domain,
++					msm_vidc_smmu_fault_handler, core);
++	}
++	return 0;
++}
++
+ static int msm_vidc_populate_context_bank(struct device *dev,
+ 		struct msm_vidc_core *core)
+ {
+@@ -1468,6 +1504,12 @@ static int msm_vidc_populate_context_bank(struct device *dev,
+ 		cb->name, cb->addr_range.start,
+ 		cb->addr_range.size, cb->buffer_type);
+ 
++	cb->attach_when_powered = of_property_read_bool(np, "qcom,attach-when-powered");
++	if (cb->attach_when_powered) {
++		cb->dev = dev;
++		return 0;
++	}
++
+ 	rc = msm_vidc_setup_context_bank(cb, dev);
+ 	if (rc) {
+ 		dprintk(VIDC_ERR, "Cannot setup context bank %d\n", rc);
+diff --git a/drivers/media/platform/msm/vidc_3x/msm_vidc_resources.h b/drivers/media/platform/msm/vidc_3x/msm_vidc_resources.h
+index 383aeda4..86aac78e 100644
+--- a/drivers/media/platform/msm/vidc_3x/msm_vidc_resources.h
++++ b/drivers/media/platform/msm/vidc_3x/msm_vidc_resources.h
+@@ -72,6 +72,7 @@ struct context_bank_info {
+ 	const char *name;
+ 	u32 buffer_type;
+ 	bool is_secure;
++	bool attach_when_powered;
+ 	struct addr_range addr_range;
+ 	struct device *dev;
+ 	struct dma_iommu_mapping *mapping;
+@@ -186,6 +187,7 @@ struct msm_vidc_platform_resources {
+ 	bool thermal_mitigable;
+ 	const char *fw_name;
+ 	const char *hfi_version;
++	bool legacy_hfi;
+ 	bool never_unload_fw;
+ 	uint32_t pm_qos_latency_us;
+ 	uint32_t max_inst_count;
+@@ -197,6 +199,9 @@ static inline bool is_iommu_present(struct msm_vidc_platform_resources *res)
+ 	return !list_empty(&res->context_banks);
+ }
+ 
++int msm_vidc_attach_powered_context_banks(struct msm_vidc_platform_resources *res);
++void msm_vidc_detach_powered_context_banks(struct msm_vidc_platform_resources *res);
++
+ extern uint32_t msm_vidc_pwr_collapse_delay;
+ 
+ #endif
+diff --git a/drivers/media/platform/msm/vidc_3x/venus_hfi.c b/drivers/media/platform/msm/vidc_3x/venus_hfi.c
+index e6691e70..c9240610 100644
+--- a/drivers/media/platform/msm/vidc_3x/venus_hfi.c
++++ b/drivers/media/platform/msm/vidc_3x/venus_hfi.c
+@@ -743,10 +743,10 @@ static void __iommu_detach(struct venus_hfi_device *device)
+ 	}
+ 
+ 	list_for_each_entry(cb, &device->res->context_banks, list) {
+-		if (cb->dev)
+-			arm_iommu_detach_device(cb->dev);
+-		if (cb->mapping)
+-			arm_iommu_release_mapping(cb->mapping);
++		if (!cb->mapping)
++			continue;
++		arm_iommu_detach_device(cb->dev);
++		arm_iommu_release_mapping(cb->mapping);
+ 	}
+ }
+ 
+@@ -2403,6 +2403,7 @@ static int venus_hfi_session_set_property(void *sess,
+ 	u8 packet[VIDC_IFACEQ_VAR_LARGE_PKT_SIZE];
+ 	struct hfi_cmd_session_set_property_packet *pkt =
+ 		(struct hfi_cmd_session_set_property_packet *) &packet;
++	const struct hfi_packetization_ops *pkt_ops;
+ 	struct hal_session *session = sess;
+ 	struct venus_hfi_device *device;
+ 	int rc = 0;
+@@ -2417,8 +2418,11 @@ static int venus_hfi_session_set_property(void *sess,
+ 
+ 	dprintk(VIDC_INFO, "in set_prop,with prop id: %#x\n", ptype);
+ 
+-	rc = call_hfi_pkt_op(device, session_set_property,
+-			pkt, session, ptype, pdata);
++	/* Venus 3.1 with the factory firmware uses the original layouts. */
++	pkt_ops = device->pkt_ops;
++	if (device->res->legacy_hfi)
++		pkt_ops = hfi_get_pkt_ops_handle(HFI_PACKETIZATION_LEGACY);
++	rc = pkt_ops->session_set_property(pkt, session, ptype, pdata);
+ 
+ 	if (rc == -ENOTSUPP) {
+ 		dprintk(VIDC_DBG,
+@@ -2816,6 +2820,10 @@ static int venus_hfi_session_continue(void *session)
+ 	sess = session;
+ 	device = sess->device;
+ 
++	/* Factory firmware resumes as the capture buffers are requeued. */
++	if (device->res->legacy_hfi)
++		return 0;
++
+ 	mutex_lock(&device->lock);
+ 	rc = __send_session_cmd(sess, HFI_CMD_SESSION_CONTINUE);
+ 	mutex_unlock(&device->lock);
+@@ -4074,6 +4082,7 @@ static int __protect_cp_mem(struct venus_hfi_device *device)
+ 	int rc = 0;
+ 	struct context_bank_info *cb;
+ 	struct scm_desc desc = {0};
++	u32 nonpixel[2];
+ 
+ 	if (!device)
+ 		return -EINVAL;
+@@ -4103,6 +4112,13 @@ static int __protect_cp_mem(struct venus_hfi_device *device)
+ 		}
+ 	}
+ 
++	if (!memprot.cp_nonpixel_size && !of_property_read_u32_array(
++			device->res->pdev->dev.of_node,
++			"qcom,secure-non-pixel-range", nonpixel, ARRAY_SIZE(nonpixel))) {
++		desc.args[2] = memprot.cp_nonpixel_start = nonpixel[0];
++		desc.args[3] = memprot.cp_nonpixel_size = nonpixel[1];
++	}
++
+ 	if (!is_scm_armv8()) {
+ 		rc = scm_call(SCM_SVC_MP, TZBSP_MEM_PROTECT_VIDEO_VAR, &memprot,
+ 			sizeof(memprot), &resp, sizeof(resp));
+@@ -4225,7 +4241,7 @@ static int __disable_regulators(struct venus_hfi_device *device)
+ 	return rc;
+ }
+ 
+-static int __venus_power_on(struct venus_hfi_device *device)
++static int __venus_power_on(struct venus_hfi_device *device, bool fw_loaded)
+ {
+ 	int rc = 0;
+ 
+@@ -4276,8 +4292,8 @@ static int __venus_power_on(struct venus_hfi_device *device)
+ 	 * (s/w triggered) to fast (HW triggered) unless the h/w vote is
+ 	 * present. Since Venus isn't up yet, the GDSC will be off briefly.
+ 	 */
+-	if (__enable_hw_power_collapse(device))
+-		dprintk(VIDC_ERR, "Failed to enabled inter-frame PC\n");
++	if (fw_loaded && __enable_hw_power_collapse(device))
++		dprintk(VIDC_ERR, "Failed to enable inter-frame power collapse\n");
+ 
+ 	return rc;
+ 
+@@ -4409,7 +4425,7 @@ static inline int __resume(struct venus_hfi_device *device)
+ 	}
+ 
+ 	dprintk(VIDC_DBG, "Resuming from power collapse\n");
+-	rc = __venus_power_on(device);
++	rc = __venus_power_on(device, true);
+ 	if (rc) {
+ 		dprintk(VIDC_ERR, "Failed to power on venus\n");
+ 		goto err_venus_power_on;
+@@ -4479,12 +4495,16 @@ static int __load_fw(struct venus_hfi_device *device)
+ 	}
+ 	trace_msm_v4l2_vidc_fw_load_start("msm_v4l2_vidc venus_fw load start");
+ 
+-	rc = __venus_power_on(device);
++	rc = __venus_power_on(device, false);
+ 	if (rc) {
+ 		dprintk(VIDC_ERR, "Failed to power on venus in in load_fw\n");
+ 		goto fail_venus_power_on;
+ 	}
+ 
++	rc = msm_vidc_attach_powered_context_banks(device->res);
++	if (rc)
++		goto fail_load_fw;
++
+ 	if ((!device->res->use_non_secure_pil && !device->res->firmware_base)
+ 			|| device->res->use_non_secure_pil) {
+ 		if (!device->resources.fw.cookie)
+@@ -4500,6 +4520,9 @@ static int __load_fw(struct venus_hfi_device *device)
+ 		}
+ 	}
+ 
++	if (__enable_hw_power_collapse(device))
++		dprintk(VIDC_ERR, "Failed to enable inter-frame power collapse\n");
++
+ 	if (!device->res->use_non_secure_pil && !device->res->firmware_base) {
+ 		rc = __protect_cp_mem(device);
+ 		if (rc) {
+@@ -4514,6 +4537,7 @@ static int __load_fw(struct venus_hfi_device *device)
+ 		subsystem_put(device->resources.fw.cookie);
+ 	device->resources.fw.cookie = NULL;
+ fail_load_fw:
++	msm_vidc_detach_powered_context_banks(device->res);
+ 	__venus_power_off(device, true);
+ fail_venus_power_on:
+ fail_init_pkt:
+@@ -4535,6 +4559,7 @@ static void __unload_fw(struct venus_hfi_device *device)
+ 	__vote_buses(device, NULL, 0);
+ 	subsystem_put(device->resources.fw.cookie);
+ 	__interface_queues_release(device);
++	msm_vidc_detach_powered_context_banks(device->res);
+ 	__venus_power_off(device, false);
+ 	device->resources.fw.cookie = NULL;
+ 	__deinit_resources(device);
+@@ -4760,6 +4785,9 @@ static int venus_hfi_core_early_init(void *device)
+ 	mutex_lock(&dev->lock);
+ 	rc = __early_init_resources(dev, dev->res);
+ 	rc = __venus_early_power_on(device);
++	if (!rc)
++		dev_info(&dev->res->pdev->dev, "Venus wrapper hardware version %#x\n",
++			__read_register(dev, VIDC_WRAPPER_HW_VERSION));
+ 	mutex_unlock(&dev->lock);
+ 	return rc;
+ }
+diff --git a/drivers/net/wireless/ath/wcn36xx/Kconfig b/drivers/net/wireless/ath/wcn36xx/Kconfig
+index 591ebaea..15415e3d 100644
+--- a/drivers/net/wireless/ath/wcn36xx/Kconfig
++++ b/drivers/net/wireless/ath/wcn36xx/Kconfig
+@@ -7,6 +7,13 @@ config WCN36XX
+ 
+ 	  If you choose to build a module, it'll be called wcn36xx.
+ 
++config WCN36XX_MSM_SMD
++	bool "Qualcomm downstream SMD transport for WCN36XX"
++	depends on WCN36XX && MSM_SMD && WCNSS_CORE && OF
++	help
++	  Use the WLAN_CTRL channel and SMSM state provided by the downstream
++	  Qualcomm kernel. The WCNSS subsystem must be started by userspace.
++
+ config WCN36XX_DEBUGFS
+ 	bool "WCN36XX debugfs support"
+ 	depends on WCN36XX
+diff --git a/drivers/net/wireless/ath/wcn36xx/dxe.c b/drivers/net/wireless/ath/wcn36xx/dxe.c
+index 231fd022..fb7c693a 100644
+--- a/drivers/net/wireless/ath/wcn36xx/dxe.c
++++ b/drivers/net/wireless/ath/wcn36xx/dxe.c
+@@ -151,11 +151,13 @@ int wcn36xx_dxe_alloc_ctl_blks(struct wcn36xx *wcn)
+ 		goto out_err;
+ 
+ 	/* Initialize SMSM state  Clear TX Enable RING EMPTY STATE */
+-	ret = wcn->ctrl_ops->smsm_change_state(
+-		WCN36XX_SMSM_WLAN_TX_ENABLE,
+-		WCN36XX_SMSM_WLAN_TX_RINGS_EMPTY);
++	ret = wcn36xx_smsm_change_state(wcn, WCN36XX_SMSM_WLAN_TX_ENABLE,
++				       WCN36XX_SMSM_WLAN_TX_RINGS_EMPTY);
++	if (!ret)
++		return 0;
+ 
+-	return 0;
++	wcn36xx_dxe_free_ctl_blks(wcn);
++	return ret;
+ 
+ out_err:
+ 	wcn36xx_err("Failed to allocate DXE control blocks\n");
+@@ -678,9 +680,7 @@ int wcn36xx_dxe_tx_frame(struct wcn36xx *wcn,
+ 	 * notify chip about new frame through SMSM bus.
+ 	 */
+ 	if (is_low &&  vif_priv->pw_state == WCN36XX_BMPS) {
+-		wcn->ctrl_ops->smsm_change_state(
+-				  0,
+-				  WCN36XX_SMSM_WLAN_TX_ENABLE);
++		wcn36xx_smsm_change_state(wcn, 0, WCN36XX_SMSM_WLAN_TX_ENABLE);
+ 	} else {
+ 		/* indicate End Of Packet and generate interrupt on descriptor
+ 		 * done.
+diff --git a/drivers/net/wireless/ath/wcn36xx/main.c b/drivers/net/wireless/ath/wcn36xx/main.c
+index ca8797c6..c0a86925 100644
+--- a/drivers/net/wireless/ath/wcn36xx/main.c
++++ b/drivers/net/wireless/ath/wcn36xx/main.c
+@@ -18,6 +18,9 @@
+ 
+ #include <linux/module.h>
+ #include <linux/firmware.h>
++#include <linux/dma-mapping.h>
++#include <linux/etherdevice.h>
++#include <linux/wcnss_wlan.h>
+ #include <linux/platform_device.h>
+ #include <linux/of_address.h>
+ #include <linux/of_device.h>
+@@ -268,11 +271,15 @@ static int wcn36xx_start(struct ieee80211_hw *hw)
+ 
+ 	wcn36xx_dbg(WCN36XX_DBG_MAC, "mac start\n");
+ 
++	wcn->hal_buf = kmalloc(WCN36XX_HAL_BUF_SIZE, GFP_KERNEL);
++	if (!wcn->hal_buf)
++		return -ENOMEM;
++
+ 	/* SMD initialization */
+ 	ret = wcn36xx_smd_open(wcn);
+ 	if (ret) {
+ 		wcn36xx_err("Failed to open smd channel: %d\n", ret);
+-		goto out_err;
++		goto out_free_smd_buf;
+ 	}
+ 
+ 	/* Allocate memory pools for Mgmt BD headers and Data BD headers */
+@@ -288,23 +295,16 @@ static int wcn36xx_start(struct ieee80211_hw *hw)
+ 		goto out_free_dxe_pool;
+ 	}
+ 
+-	wcn->hal_buf = kmalloc(WCN36XX_HAL_BUF_SIZE, GFP_KERNEL);
+-	if (!wcn->hal_buf) {
+-		wcn36xx_err("Failed to allocate smd buf\n");
+-		ret = -ENOMEM;
+-		goto out_free_dxe_ctl;
+-	}
+-
+ 	ret = wcn36xx_smd_load_nv(wcn);
+ 	if (ret) {
+ 		wcn36xx_err("Failed to push NV to chip\n");
+-		goto out_free_smd_buf;
++		goto out_free_dxe_ctl;
+ 	}
+ 
+ 	ret = wcn36xx_smd_start(wcn);
+ 	if (ret) {
+ 		wcn36xx_err("Failed to start chip\n");
+-		goto out_free_smd_buf;
++		goto out_free_dxe_ctl;
+ 	}
+ 
+ 	if (!wcn36xx_is_fw_version(wcn, 1, 2, 2, 24)) {
+@@ -331,15 +331,14 @@ static int wcn36xx_start(struct ieee80211_hw *hw)
+ 
+ out_smd_stop:
+ 	wcn36xx_smd_stop(wcn);
+-out_free_smd_buf:
+-	kfree(wcn->hal_buf);
+-out_free_dxe_pool:
+-	wcn36xx_dxe_free_mem_pools(wcn);
+ out_free_dxe_ctl:
+ 	wcn36xx_dxe_free_ctl_blks(wcn);
++out_free_dxe_pool:
++	wcn36xx_dxe_free_mem_pools(wcn);
+ out_smd_close:
+ 	wcn36xx_smd_close(wcn);
+-out_err:
++out_free_smd_buf:
++	kfree(wcn->hal_buf);
+ 	return ret;
+ }
+ 
+@@ -689,6 +688,8 @@ static void wcn36xx_bss_info_changed(struct ieee80211_hw *hw,
+ 		if (!is_zero_ether_addr(bss_conf->bssid)) {
+ 			vif_priv->is_joining = true;
+ 			vif_priv->bss_index = WCN36XX_HAL_BSS_INVALID_IDX;
++			wcn36xx_smd_set_link_st(wcn, bss_conf->bssid, vif->addr,
++					       WCN36XX_HAL_LINK_PREASSOC_STATE);
+ 			wcn36xx_smd_join(wcn, bss_conf->bssid,
+ 					 vif->addr, WCN36XX_HW_CHANNEL(wcn));
+ 			wcn36xx_smd_config_bss(wcn, vif, NULL,
+@@ -696,6 +697,8 @@ static void wcn36xx_bss_info_changed(struct ieee80211_hw *hw,
+ 		} else {
+ 			vif_priv->is_joining = false;
+ 			wcn36xx_smd_delete_bss(wcn, vif);
++			wcn36xx_smd_set_link_st(wcn, bss_conf->bssid, vif->addr,
++					       WCN36XX_HAL_LINK_IDLE_STATE);
+ 			vif_priv->encrypt_type = WCN36XX_HAL_ED_NONE;
+ 		}
+ 	}
+@@ -1026,7 +1029,8 @@ static int wcn36xx_init_ieee80211(struct wcn36xx *wcn)
+ 		BIT(NL80211_IFTYPE_MESH_POINT);
+ 
+ 	wcn->hw->wiphy->bands[NL80211_BAND_2GHZ] = &wcn_band_2ghz;
+-	wcn->hw->wiphy->bands[NL80211_BAND_5GHZ] = &wcn_band_5ghz;
++	if (!wcn->msm_smd)
++		wcn->hw->wiphy->bands[NL80211_BAND_5GHZ] = &wcn_band_5ghz;
+ 
+ 	wcn->hw->wiphy->cipher_suites = cipher_suites;
+ 	wcn->hw->wiphy->n_cipher_suites = ARRAY_SIZE(cipher_suites);
+@@ -1075,13 +1079,18 @@ static int wcn36xx_platform_get_resources(struct wcn36xx *wcn,
+ 	}
+ 	wcn->rx_irq = res->start;
+ 
+-	mmio_node = of_parse_phandle(pdev->dev.parent->of_node, "qcom,mmio", 0);
++	if (wcn->msm_smd)
++		mmio_node = of_node_get(pdev->dev.of_node);
++	else
++		mmio_node = of_parse_phandle(pdev->dev.parent->of_node,
++					    "qcom,mmio", 0);
+ 	if (!mmio_node) {
+ 		wcn36xx_err("failed to acquire qcom,mmio reference\n");
+ 		return -EINVAL;
+ 	}
+ 
+-	wcn->is_pronto = !!of_device_is_compatible(mmio_node, "qcom,pronto");
++	wcn->is_pronto = wcn->msm_smd ||
++		of_device_is_compatible(mmio_node, "qcom,pronto");
+ 
+ 	/* Map the CCU memory */
+ 	index = of_property_match_string(mmio_node, "reg-names", "ccu");
+@@ -1132,8 +1141,25 @@ static int wcn36xx_probe(struct platform_device *pdev)
+ 	wcn->dev = &pdev->dev;
+ 	wcn->ctrl_ops = pdev->dev.platform_data;
+ 
++	wcn->msm_smd = IS_ENABLED(CONFIG_WCN36XX_MSM_SMD) &&
++		of_device_is_compatible(pdev->dev.of_node, "nokia,argon-wcn36xx");
++	if (!wcn->msm_smd && !wcn->ctrl_ops) {
++		ret = -ENODEV;
++		goto out_wq;
++	}
+ 	mutex_init(&wcn->hal_mutex);
+ 
++#ifdef CONFIG_WCN36XX_MSM_SMD
++	if (wcn->msm_smd) {
++		ret = dma_coerce_mask_and_coherent(wcn->dev, DMA_BIT_MASK(32));
++		if (ret)
++			goto out_wq;
++		ret = wcnss_get_wlan_mac_address(addr);
++		if (ret || !is_valid_ether_addr(addr))
++			eth_random_addr(addr);
++		SET_IEEE80211_PERM_ADDR(wcn->hw, addr);
++	} else
++#endif
+ 	if (!wcn->ctrl_ops->get_hw_mac(addr)) {
+ 		wcn36xx_info("mac address: %pM\n", addr);
+ 		SET_IEEE80211_PERM_ADDR(wcn->hw, addr);
+@@ -1164,9 +1190,8 @@ static int wcn36xx_remove(struct platform_device *pdev)
+ 	struct wcn36xx *wcn = hw->priv;
+ 	wcn36xx_dbg(WCN36XX_DBG_MAC, "platform remove\n");
+ 
+-	release_firmware(wcn->nv);
+-
+ 	ieee80211_unregister_hw(hw);
++	release_firmware(wcn->nv);
+ 	iounmap(wcn->dxe_base);
+ 	iounmap(wcn->ccu_base);
+ 
+@@ -1184,19 +1209,27 @@ static const struct platform_device_id wcn36xx_platform_id_table[] = {
+ };
+ MODULE_DEVICE_TABLE(platform, wcn36xx_platform_id_table);
+ 
++static const struct of_device_id wcn36xx_of_match[] = {
++#ifdef CONFIG_WCN36XX_MSM_SMD
++	{ .compatible = "nokia,argon-wcn36xx" },
++#endif
++	{ }
++};
++MODULE_DEVICE_TABLE(of, wcn36xx_of_match);
++
+ static struct platform_driver wcn36xx_driver = {
+ 	.probe      = wcn36xx_probe,
+ 	.remove     = wcn36xx_remove,
+ 	.driver         = {
+ 		.name   = "wcn36xx",
++		.of_match_table = wcn36xx_of_match,
+ 	},
+ 	.id_table    = wcn36xx_platform_id_table,
+ };
+ 
+ static int __init wcn36xx_init(void)
+ {
+-	platform_driver_register(&wcn36xx_driver);
+-	return 0;
++	return platform_driver_register(&wcn36xx_driver);
+ }
+ module_init(wcn36xx_init);
+ 
+diff --git a/drivers/net/wireless/ath/wcn36xx/smd.c b/drivers/net/wireless/ath/wcn36xx/smd.c
+index a4439923..d343c1b7 100644
+--- a/drivers/net/wireless/ath/wcn36xx/smd.c
++++ b/drivers/net/wireless/ath/wcn36xx/smd.c
+@@ -19,6 +19,8 @@
+ #include <linux/etherdevice.h>
+ #include <linux/firmware.h>
+ #include <linux/bitops.h>
++#include <linux/wcnss_wlan.h>
++#include <soc/qcom/smsm.h>
+ #include "smd.h"
+ 
+ struct wcn36xx_cfg_val {
+@@ -101,6 +103,7 @@ static int put_cfg_tlv_u32(struct wcn36xx *wcn, size_t *len, u32 id, u32 value)
+ }
+ 
+ static void wcn36xx_smd_set_bss_nw_type(struct wcn36xx *wcn,
++		struct ieee80211_vif *vif,
+ 		struct ieee80211_sta *sta,
+ 		struct wcn36xx_hal_config_bss_params *bss_params)
+ {
+@@ -108,7 +111,8 @@ static void wcn36xx_smd_set_bss_nw_type(struct wcn36xx *wcn,
+ 		bss_params->nw_type = WCN36XX_HAL_11A_NW_TYPE;
+ 	else if (sta && sta->ht_cap.ht_supported)
+ 		bss_params->nw_type = WCN36XX_HAL_11N_NW_TYPE;
+-	else if (sta && (sta->supp_rates[NL80211_BAND_2GHZ] & 0x7f))
++	else if ((sta && (sta->supp_rates[NL80211_BAND_2GHZ] & 0x7f)) ||
++		 wcn36xx_ofdm_basic_rates(vif->bss_conf.basic_rates))
+ 		bss_params->nw_type = WCN36XX_HAL_11G_NW_TYPE;
+ 	else
+ 		bss_params->nw_type = WCN36XX_HAL_11B_NW_TYPE;
+@@ -251,9 +255,16 @@ static int wcn36xx_smd_send_and_wait(struct wcn36xx *wcn, size_t len)
+ 	unsigned long start;
+ 	wcn36xx_dbg_dump(WCN36XX_DBG_SMD_DUMP, "HAL >>> ", wcn->hal_buf, len);
+ 
+-	init_completion(&wcn->hal_rsp_compl);
++	reinit_completion(&wcn->hal_rsp_compl);
++	WRITE_ONCE(wcn->hal_rsp_pending, true);
+ 	start = jiffies;
+-	ret = wcn->ctrl_ops->tx(wcn->hal_buf, len);
++	if (wcn->msm_smd) {
++		ret = smd_write(wcn->msm_smd_chan, wcn->hal_buf, len);
++		if (ret >= 0)
++			ret = ret == len ? 0 : -EIO;
++	} else {
++		ret = wcn->ctrl_ops->tx(wcn->hal_buf, len);
++	}
+ 	if (ret) {
+ 		wcn36xx_err("HAL TX failed\n");
+ 		goto out;
+@@ -268,9 +279,18 @@ static int wcn36xx_smd_send_and_wait(struct wcn36xx *wcn, size_t len)
+ 	wcn36xx_dbg(WCN36XX_DBG_SMD, "SMD command completed in %dms",
+ 		    jiffies_to_msecs(jiffies - start));
+ out:
++	WRITE_ONCE(wcn->hal_rsp_pending, false);
+ 	return ret;
+ }
+ 
++int wcn36xx_smsm_change_state(struct wcn36xx *wcn, u32 clear, u32 set)
++{
++	if (wcn->msm_smd)
++		return smsm_change_state(SMSM_APPS_STATE, clear, set);
++
++	return wcn->ctrl_ops->smsm_change_state(clear, set);
++}
++
+ static void init_hal_msg(struct wcn36xx_hal_msg_header *hdr,
+ 			 enum wcn36xx_hal_host_msg_type msg_type,
+ 			 size_t msg_size)
+@@ -329,6 +349,10 @@ int wcn36xx_smd_load_nv(struct wcn36xx *wcn)
+ 		}
+ 	}
+ 
++	if (wcn->nv->size <= offsetof(struct nv_data, table)) {
++		ret = -EINVAL;
++		goto out;
++	}
+ 	nv_d = (struct nv_data *)wcn->nv->data;
+ 	INIT_HAL_MSG(msg_body, WCN36XX_HAL_DOWNLOAD_NV_REQ);
+ 
+@@ -339,7 +363,7 @@ int wcn36xx_smd_load_nv(struct wcn36xx *wcn)
+ 	mutex_lock(&wcn->hal_mutex);
+ 
+ 	do {
+-		fw_bytes_left = wcn->nv->size - fm_offset - 4;
++		fw_bytes_left = wcn->nv->size - fm_offset - offsetof(struct nv_data, table);
+ 		if (fw_bytes_left > WCN36XX_NV_FRAGMENT_SIZE) {
+ 			msg_body.last_fragment = 0;
+ 			msg_body.nv_img_buffer_size = WCN36XX_NV_FRAGMENT_SIZE;
+@@ -1269,7 +1293,7 @@ int wcn36xx_smd_config_bss(struct wcn36xx *wcn, struct ieee80211_vif *vif,
+ 	}
+ 
+ 	if (vif->type == NL80211_IFTYPE_STATION)
+-		wcn36xx_smd_set_bss_nw_type(wcn, sta, bss);
++		wcn36xx_smd_set_bss_nw_type(wcn, vif, sta, bss);
+ 	else
+ 		bss->nw_type = WCN36XX_HAL_11N_NW_TYPE;
+ 
+@@ -2184,6 +2208,10 @@ static void wcn36xx_smd_rsp_process(struct wcn36xx *wcn, void *buf, size_t len)
+ {
+ 	struct wcn36xx_hal_msg_header *msg_header = buf;
+ 	struct wcn36xx_hal_ind_msg *msg_ind;
++
++	if (len < sizeof(*msg_header) || len > WCN36XX_HAL_BUF_SIZE)
++		return;
++
+ 	wcn36xx_dbg_dump(WCN36XX_DBG_SMD_DUMP, "SMD <<< ", buf, len);
+ 
+ 	switch (msg_header->msg_type) {
+@@ -2222,6 +2250,8 @@ static void wcn36xx_smd_rsp_process(struct wcn36xx *wcn, void *buf, size_t len)
+ 	case WCN36XX_HAL_CH_SWITCH_RSP:
+ 	case WCN36XX_HAL_FEATURE_CAPS_EXCHANGE_RSP:
+ 	case WCN36XX_HAL_8023_MULTICAST_LIST_RSP:
++		if (!READ_ONCE(wcn->hal_rsp_pending))
++			break;
+ 		memcpy(wcn->hal_buf, buf, len);
+ 		wcn->hal_rsp_len = len;
+ 		complete(&wcn->hal_rsp_compl);
+@@ -2233,7 +2263,7 @@ static void wcn36xx_smd_rsp_process(struct wcn36xx *wcn, void *buf, size_t len)
+ 	case WCN36XX_HAL_OTA_TX_COMPL_IND:
+ 	case WCN36XX_HAL_MISSED_BEACON_IND:
+ 	case WCN36XX_HAL_DELETE_STA_CONTEXT_IND:
+-		msg_ind = kmalloc(sizeof(*msg_ind) + len, GFP_KERNEL);
++		msg_ind = kmalloc(sizeof(*msg_ind) + len, GFP_ATOMIC);
+ 		if (!msg_ind) {
+ 			/*
+ 			 * FIXME: Do something smarter then just
+@@ -2266,42 +2296,122 @@ static void wcn36xx_ind_smd_work(struct work_struct *work)
+ 	struct wcn36xx_hal_ind_msg *hal_ind_msg;
+ 	unsigned long flags;
+ 
+-	spin_lock_irqsave(&wcn->hal_ind_lock, flags);
++	for (;;) {
++		spin_lock_irqsave(&wcn->hal_ind_lock, flags);
++		hal_ind_msg = list_first_entry_or_null(&wcn->hal_ind_queue,
++						      struct wcn36xx_hal_ind_msg,
++						      list);
++		if (hal_ind_msg)
++			list_del(&hal_ind_msg->list);
++		spin_unlock_irqrestore(&wcn->hal_ind_lock, flags);
++		if (!hal_ind_msg)
++			return;
++
++		msg_header = (struct wcn36xx_hal_msg_header *)hal_ind_msg->msg;
++
++		switch (msg_header->msg_type) {
++		case WCN36XX_HAL_COEX_IND:
++		case WCN36XX_HAL_DEL_BA_IND:
++		case WCN36XX_HAL_AVOID_FREQ_RANGE_IND:
++			break;
++		case WCN36XX_HAL_OTA_TX_COMPL_IND:
++			wcn36xx_smd_tx_compl_ind(wcn,
++						 hal_ind_msg->msg,
++						 hal_ind_msg->msg_len);
++			break;
++		case WCN36XX_HAL_MISSED_BEACON_IND:
++			wcn36xx_smd_missed_beacon_ind(wcn,
++						      hal_ind_msg->msg,
++						      hal_ind_msg->msg_len);
++			break;
++		case WCN36XX_HAL_DELETE_STA_CONTEXT_IND:
++			wcn36xx_smd_delete_sta_context_ind(wcn,
++							   hal_ind_msg->msg,
++							   hal_ind_msg->msg_len);
++			break;
++		default:
++			wcn36xx_err("SMD_EVENT (%d) not supported\n",
++				      msg_header->msg_type);
++		}
++		kfree(hal_ind_msg);
++	}
++}
+ 
+-	hal_ind_msg = list_first_entry(&wcn->hal_ind_queue,
+-				       struct wcn36xx_hal_ind_msg,
+-				       list);
++#ifdef CONFIG_WCN36XX_MSM_SMD
++static void wcn36xx_msm_smd_notify(void *priv, unsigned int event)
++{
++	struct wcn36xx *wcn = priv;
++	smd_channel_t *chan = wcn->msm_smd_chan;
++	int len, avail, consumed;
+ 
+-	msg_header = (struct wcn36xx_hal_msg_header *)hal_ind_msg->msg;
++	if (event == SMD_EVENT_OPEN) {
++		complete(&wcn->msm_smd_opened);
++		return;
++	}
++	if (event != SMD_EVENT_DATA)
++		return;
+ 
+-	switch (msg_header->msg_type) {
+-	case WCN36XX_HAL_COEX_IND:
+-	case WCN36XX_HAL_DEL_BA_IND:
+-	case WCN36XX_HAL_AVOID_FREQ_RANGE_IND:
+-		break;
+-	case WCN36XX_HAL_OTA_TX_COMPL_IND:
+-		wcn36xx_smd_tx_compl_ind(wcn,
+-					 hal_ind_msg->msg,
+-					 hal_ind_msg->msg_len);
+-		break;
+-	case WCN36XX_HAL_MISSED_BEACON_IND:
+-		wcn36xx_smd_missed_beacon_ind(wcn,
+-					      hal_ind_msg->msg,
+-					      hal_ind_msg->msg_len);
+-		break;
+-	case WCN36XX_HAL_DELETE_STA_CONTEXT_IND:
+-		wcn36xx_smd_delete_sta_context_ind(wcn,
+-						   hal_ind_msg->msg,
+-						   hal_ind_msg->msg_len);
+-		break;
+-	default:
+-		wcn36xx_err("SMD_EVENT (%d) not supported\n",
+-			      msg_header->msg_type);
++	while ((len = smd_cur_packet_size(chan)) > 0) {
++		avail = smd_read_avail(chan);
++		if (!avail)
++			return;
++
++		if (len > WCN36XX_HAL_BUF_SIZE || wcn->msm_smd_rx_discard) {
++			consumed = smd_read_from_cb(chan, NULL, min(avail, len));
++			if (consumed <= 0)
++				return;
++			wcn->msm_smd_rx_discard = len - consumed;
++			continue;
++		}
++		if (avail < len)
++			return;
++
++		consumed = smd_read_from_cb(chan, wcn->msm_smd_rx, len);
++		if (consumed != len)
++			return;
++		wcn36xx_smd_rsp_process(wcn, wcn->msm_smd_rx, len);
+ 	}
+-	list_del(wcn->hal_ind_queue.next);
+-	spin_unlock_irqrestore(&wcn->hal_ind_lock, flags);
+-	kfree(hal_ind_msg);
+ }
++
++static int wcn36xx_msm_smd_open(struct wcn36xx *wcn)
++{
++	int ret;
++
++	ret = wcnss_start_with_nv();
++	if (ret) {
++		dev_err(wcn->dev, "WCNSS start failed: %d\n", ret);
++		return ret;
++	}
++
++	wcn->msm_smd_rx = kmalloc(WCN36XX_HAL_BUF_SIZE, GFP_KERNEL);
++	if (!wcn->msm_smd_rx)
++		return -ENOMEM;
++
++	wcn->msm_smd_rx_discard = 0;
++	init_completion(&wcn->msm_smd_opened);
++	ret = smd_named_open_on_edge("WLAN_CTRL", SMD_APPS_WCNSS,
++				     &wcn->msm_smd_chan, wcn,
++				     wcn36xx_msm_smd_notify);
++	if (ret)
++		goto free_rx;
++
++	if (!wait_for_completion_timeout(&wcn->msm_smd_opened,
++					 msecs_to_jiffies(2000))) {
++		ret = -ETIMEDOUT;
++		smd_close_no_notify(wcn->msm_smd_chan);
++		wcn->msm_smd_chan = NULL;
++		goto free_rx;
++	}
++
++	smd_disable_read_intr(wcn->msm_smd_chan);
++	return 0;
++
++free_rx:
++	kfree(wcn->msm_smd_rx);
++	return ret;
++}
++#endif
++
+ int wcn36xx_smd_open(struct wcn36xx *wcn)
+ {
+ 	int ret = 0;
+@@ -2314,8 +2424,14 @@ int wcn36xx_smd_open(struct wcn36xx *wcn)
+ 	INIT_WORK(&wcn->hal_ind_work, wcn36xx_ind_smd_work);
+ 	INIT_LIST_HEAD(&wcn->hal_ind_queue);
+ 	spin_lock_init(&wcn->hal_ind_lock);
++	init_completion(&wcn->hal_rsp_compl);
+ 
+-	ret = wcn->ctrl_ops->open(wcn, wcn36xx_smd_rsp_process);
++#ifdef CONFIG_WCN36XX_MSM_SMD
++	if (wcn->msm_smd)
++		ret = wcn36xx_msm_smd_open(wcn);
++	else
++#endif
++		ret = wcn->ctrl_ops->open(wcn, wcn36xx_smd_rsp_process);
+ 	if (ret) {
+ 		wcn36xx_err("failed to open control channel\n");
+ 		goto free_wq;
+@@ -2331,6 +2447,13 @@ int wcn36xx_smd_open(struct wcn36xx *wcn)
+ 
+ void wcn36xx_smd_close(struct wcn36xx *wcn)
+ {
+-	wcn->ctrl_ops->close();
++#ifdef CONFIG_WCN36XX_MSM_SMD
++	if (wcn->msm_smd) {
++		smd_close_no_notify(wcn->msm_smd_chan);
++		wcn->msm_smd_chan = NULL;
++		kfree(wcn->msm_smd_rx);
++	} else
++#endif
++		wcn->ctrl_ops->close();
+ 	destroy_workqueue(wcn->hal_ind_wq);
+ }
+diff --git a/drivers/net/wireless/ath/wcn36xx/smd.h b/drivers/net/wireless/ath/wcn36xx/smd.h
+index df80cbbd..de5fce2a 100644
+--- a/drivers/net/wireless/ath/wcn36xx/smd.h
++++ b/drivers/net/wireless/ath/wcn36xx/smd.h
+@@ -54,6 +54,7 @@ struct wcn36xx;
+ 
+ int wcn36xx_smd_open(struct wcn36xx *wcn);
+ void wcn36xx_smd_close(struct wcn36xx *wcn);
++int wcn36xx_smsm_change_state(struct wcn36xx *wcn, u32 clear, u32 set);
+ 
+ int wcn36xx_smd_load_nv(struct wcn36xx *wcn);
+ int wcn36xx_smd_start(struct wcn36xx *wcn);
+diff --git a/drivers/net/wireless/ath/wcn36xx/txrx.c b/drivers/net/wireless/ath/wcn36xx/txrx.c
+index 1f34c2e9..51bcc567 100644
+--- a/drivers/net/wireless/ath/wcn36xx/txrx.c
++++ b/drivers/net/wireless/ath/wcn36xx/txrx.c
+@@ -215,16 +215,21 @@ static void wcn36xx_set_tx_mgmt(struct wcn36xx_tx_bd *bd,
+ 	struct ieee80211_hdr *hdr = (struct ieee80211_hdr *)skb->data;
+ 	struct wcn36xx_vif *__vif_priv =
+ 		get_vif_by_addr(wcn, hdr->addr2);
++	struct ieee80211_vif *vif = wcn36xx_priv_to_vif(__vif_priv);
++	struct ieee80211_tx_info *info = IEEE80211_SKB_CB(skb);
++	__le16 fc = hdr->frame_control;
++	bool ofdm = WCN36XX_BAND(wcn) == NL80211_BAND_5GHZ ||
++		    (info->flags & IEEE80211_TX_CTL_NO_CCK_RATE) ||
++		    (!bcast && wcn36xx_ofdm_basic_rates(vif->bss_conf.basic_rates));
++
+ 	bd->sta_index = __vif_priv->self_sta_index;
+ 	bd->dpu_desc_idx = __vif_priv->self_dpu_desc_index;
+ 	bd->dpu_ne = 1;
+ 
+-	/* default rate for unicast */
+-	if (ieee80211_is_mgmt(hdr->frame_control))
+-		bd->bd_rate = (WCN36XX_BAND(wcn) == NL80211_BAND_5GHZ) ?
+-			WCN36XX_BD_RATE_CTRL :
+-			WCN36XX_BD_RATE_MGMT;
+-	else if (ieee80211_is_ctl(hdr->frame_control))
++	/* An OFDM-only BSS cannot receive CCK management frames. */
++	if (ieee80211_is_mgmt(fc))
++		bd->bd_rate = ofdm ? WCN36XX_BD_RATE_CTRL : WCN36XX_BD_RATE_MGMT;
++	else if (ieee80211_is_ctl(fc))
+ 		bd->bd_rate = WCN36XX_BD_RATE_CTRL;
+ 	else
+ 		wcn36xx_warn("frame control type unknown\n");
+diff --git a/drivers/net/wireless/ath/wcn36xx/wcn36xx.h b/drivers/net/wireless/ath/wcn36xx/wcn36xx.h
+index 22242d18..281a7bbc 100644
+--- a/drivers/net/wireless/ath/wcn36xx/wcn36xx.h
++++ b/drivers/net/wireless/ath/wcn36xx/wcn36xx.h
+@@ -21,6 +21,7 @@
+ #include <linux/printk.h>
+ #include <linux/spinlock.h>
+ #include <net/mac80211.h>
++#include <soc/qcom/smd.h>
+ 
+ #include "hal.h"
+ #include "smd.h"
+@@ -31,6 +32,8 @@
+ 
+ #define WLAN_NV_FILE               "wlan/prima/WCNSS_qcom_wlan_nv.bin"
+ #define WCN36XX_AGGR_BUFFER_SIZE 64
++/* The first four entries of the 2.4 GHz rate table are CCK rates. */
++#define WCN36XX_2GHZ_CCK_RATES	GENMASK(3, 0)
+ 
+ /* How many frames until we start a-mpdu TX session */
+ #define WCN36XX_AMPDU_START_THRESH	20
+@@ -91,6 +94,11 @@ enum wcn36xx_ampdu_state {
+ #define WCN36XX_FLAGS(__wcn) (__wcn->hw->flags)
+ #define WCN36XX_MAX_POWER(__wcn) (__wcn->hw->conf.chandef.chan->max_power)
+ 
++static inline bool wcn36xx_ofdm_basic_rates(u32 rates)
++{
++	return rates && !(rates & WCN36XX_2GHZ_CCK_RATES);
++}
++
+ static inline void buff_to_be(u32 *buf, size_t len)
+ {
+ 	int i;
+@@ -206,6 +214,12 @@ struct wcn36xx {
+ 	void __iomem		*dxe_base;
+ 
+ 	struct wcn36xx_platform_ctrl_ops *ctrl_ops;
++	bool			msm_smd;
++	smd_channel_t		*msm_smd_chan;
++	struct completion	msm_smd_opened;
++	u8			*msm_smd_rx;
++	int			msm_smd_rx_discard;
++	bool			hal_rsp_pending;
+ 	/*
+ 	 * smd_buf must be protected with smd_mutex to garantee
+ 	 * that all messages are sent one after another
+diff --git a/drivers/pinctrl/qcom/pinctrl-msm8909.c b/drivers/pinctrl/qcom/pinctrl-msm8909.c
+index c8c3de71..56457ead 100644
+--- a/drivers/pinctrl/qcom/pinctrl-msm8909.c
++++ b/drivers/pinctrl/qcom/pinctrl-msm8909.c
+@@ -1120,7 +1120,7 @@ static const struct msm_pingroup msm8909_groups[] = {
+ 	PINGROUP(29, blsp_i2c3, NA, NA, NA, NA, NA, qdss_tracedata_b, NA, NA),
+ 	PINGROUP(30, blsp_i2c3, NA, NA, NA, NA, NA, qdss_tracedata_b, NA, NA),
+ 	PINGROUP(31, cci_timer0, NA, NA, NA, NA, NA, NA, qdss_tracedata_b, NA),
+-	PINGROUP(32, cci_timer1, NA, qdss_tracedata_b, NA,
++	PINGROUP(32, NA, cci_timer1, qdss_tracedata_b, NA,
+ 		 atest_combodac_to_gpio_native, NA, NA, NA, NA),
+ 	PINGROUP(33, cci_async, qdss_tracedata_b, NA, NA, NA, NA, NA, NA, NA),
+ 	PINGROUP(34, pwr_nav_enabled_a, qdss_tracedata_b, NA, NA, NA, NA, NA,
+diff --git a/drivers/power/supply/qcom/Kconfig b/drivers/power/supply/qcom/Kconfig
+index 1c8f1166..6a157b6b 100644
+--- a/drivers/power/supply/qcom/Kconfig
++++ b/drivers/power/supply/qcom/Kconfig
+@@ -1,5 +1,13 @@
+ menu "Qualcomm Technologies Inc Charger and Fuel Gauge support"
+ 
++config BATTERY_NOKIA_ARGON
++	bool "Nokia 8110 4G battery and USB supply monitor"
++	depends on MFD_SPMI_PMIC && SENSORS_QPNP_ADC_VOLTAGE=y
++	depends on QPNP_VM_BMS=y && OF_BATTERYDATA
++	help
++	  Report PM8909 battery and USB input measurements and estimate state
++	  of charge using the stock battery profile.
++
+ config QPNP_FG
+ 	tristate "QPNP fuel gauge driver"
+ 	depends on MFD_SPMI_PMIC
+diff --git a/drivers/power/supply/qcom/Makefile b/drivers/power/supply/qcom/Makefile
+index ffc1ce3e..154c103c 100644
+--- a/drivers/power/supply/qcom/Makefile
++++ b/drivers/power/supply/qcom/Makefile
+@@ -14,3 +14,4 @@ obj-$(CONFIG_QPNP_SMB5)		+= step-chg-jeita.o battery.o qpnp-smb5.o smb5-lib.o pm
+ obj-$(CONFIG_SMB1390_CHARGE_PUMP)	+= smb1390-charger.o pmic-voter.o
+ obj-$(CONFIG_QPNP_VM_BMS) += qpnp-vm-bms.o batterydata-lib.o batterydata-interface.o
+ obj-$(CONFIG_QPNP_LINEAR_CHARGER)	+= qpnp-linear-charger.o
++obj-$(CONFIG_BATTERY_NOKIA_ARGON) += argon-battery.o
+diff --git a/drivers/soc/qcom/Kconfig b/drivers/soc/qcom/Kconfig
+index 0e165014..ef056582 100644
+--- a/drivers/soc/qcom/Kconfig
++++ b/drivers/soc/qcom/Kconfig
+@@ -692,6 +692,29 @@ config MSM_CDSP_LOADER
+ 	  for platforms that have compute DSP.
+ 	  Say M if you want to enable this module.
+ 
++config MSM_QDSP6_APRV3
++	bool "Audio QDSP6 APRv3 support"
++	depends on MSM_SMD
++	help
++	  Enable APRv3 IPC protocol support between
++	  application processor and QDSP6. APR is
++	  used by audio driver to configure QDSP6v2's
++	  ASM, ADM and AFE.
++
++config MSM_ADSP_LOADER
++	tristate "ADSP loader support"
++	depends on MSM_QDSP6_APRV3
++	help
++	  Enable ADSP image loader.
++	  The ADSP loader brings ADSP out of reset
++	  for the platforms that use APRv3.
++	  Say M if you want to enable this module.
++
++config SND_SOC_MSM_QDSP6V2_INTF
++	bool "SoC QDSP6v2 audio ION support"
++	help
++	  Enable QDSP6v2 audio ION interface driver.
++
+ config QCOM_SMCINVOKE
+ 	bool "Secure QSEE Support"
+ 	help
+diff --git a/drivers/soc/qcom/msm_smd.c b/drivers/soc/qcom/msm_smd.c
+index eb7aede2..589c0c4f 100644
+--- a/drivers/soc/qcom/msm_smd.c
++++ b/drivers/soc/qcom/msm_smd.c
+@@ -1967,7 +1967,7 @@ int smd_named_open_on_edge(const char *name, uint32_t edge,
+ }
+ EXPORT_SYMBOL(smd_named_open_on_edge);
+ 
+-int smd_close(smd_channel_t *ch)
++static int __smd_close(smd_channel_t *ch, bool notify_reopen)
+ {
+ 	unsigned long flags;
+ 	bool was_opened;
+@@ -1979,6 +1979,8 @@ int smd_close(smd_channel_t *ch)
+ 
+ 	spin_lock_irqsave(&smd_lock, flags);
+ 	list_del(&ch->ch_list);
++	if (!notify_reopen)
++		ch->notify = do_nothing_notify;
+ 
+ 	was_opened = ch->half_ch->get_state(ch->recv) == SMD_SS_OPENED;
+ 	ch_set_state(ch, SMD_SS_CLOSED);
+@@ -1996,8 +1998,18 @@ int smd_close(smd_channel_t *ch)
+ 
+ 	return 0;
+ }
++int smd_close(smd_channel_t *ch)
++{
++	return __smd_close(ch, true);
++}
+ EXPORT_SYMBOL(smd_close);
+ 
++int smd_close_no_notify(smd_channel_t *ch)
++{
++	return __smd_close(ch, false);
++}
++EXPORT_SYMBOL_GPL(smd_close_no_notify);
++
+ int smd_write_start(smd_channel_t *ch, int len)
+ {
+ 	int ret;
+diff --git a/drivers/soc/qcom/qdsp6v2/Makefile b/drivers/soc/qcom/qdsp6v2/Makefile
+index 93bab3dc..ef6efbee 100644
+--- a/drivers/soc/qcom/qdsp6v2/Makefile
++++ b/drivers/soc/qcom/qdsp6v2/Makefile
+@@ -1 +1,4 @@
+ obj-$(CONFIG_MSM_CDSP_LOADER) += cdsp-loader.o
++obj-$(CONFIG_MSM_QDSP6_APRV3) += apr.o apr_v3.o apr_tal.o voice_svc.o
++obj-$(CONFIG_SND_SOC_MSM_QDSP6V2_INTF) += msm_audio_ion.o
++obj-$(CONFIG_MSM_ADSP_LOADER) += adsp-loader.o
+diff --git a/drivers/soc/qcom/socinfo.c b/drivers/soc/qcom/socinfo.c
+index e78a49a0..40b46319 100644
+--- a/drivers/soc/qcom/socinfo.c
++++ b/drivers/soc/qcom/socinfo.c
+@@ -513,6 +513,7 @@ static struct msm_soc_info cpu_of_id[] = {
+ 	[262] = {MSM_CPU_8909, "MDMFERRUM"},
+ 	[300] = {MSM_CPU_8909, "MSM8909W"},
+ 	[301] = {MSM_CPU_8909, "APQ8009W"},
++	[331] = {MSM_CPU_8909, "MSM8905"},
+ 
+ 	/* ZIRC IDs */
+ 	[234] = {MSM_CPU_ZIRC, "MSMZIRC"},
+diff --git a/drivers/soc/qcom/wcnss/wcnss_wlan.c b/drivers/soc/qcom/wcnss/wcnss_wlan.c
+index 08bd78b5..a3b741ad 100644
+--- a/drivers/soc/qcom/wcnss/wcnss_wlan.c
++++ b/drivers/soc/qcom/wcnss/wcnss_wlan.c
+@@ -98,6 +98,7 @@ module_param(do_not_cancel_vote, int, 0644);
+ MODULE_PARM_DESC(do_not_cancel_vote, "Do not cancel votes for wcnss");
+ 
+ static DEFINE_SPINLOCK(reg_spinlock);
++static DEFINE_MUTEX(wcnss_start_lock);
+ 
+ #define RIVA_SPARE_OFFSET		0x0b4
+ #define RIVA_SUSPEND_BIT		BIT(24)
+@@ -3280,22 +3281,64 @@ EXPORT_SYMBOL(wcnss_init_delayed_work);
+ 
+ static int wcnss_node_open(struct inode *inode, struct file *file)
+ {
+-	struct platform_device *pdev;
+-	int rc = 0;
++	int ret = 0;
+ 
++	mutex_lock(&wcnss_start_lock);
++	if (penv && of_property_read_bool(penv->pdev->dev.of_node,
++					  "nokia,require-factory-nv")) {
++		mutex_unlock(&wcnss_start_lock);
++		return wcnss_start_with_nv();
++	}
+ 	if (!penv)
+-		return -EFAULT;
+-
+-	if (!penv->triggered) {
++		ret = -EFAULT;
++	else if (!penv->triggered) {
+ 		wcnss_log(INFO, DEVICE " triggered by userspace\n");
+-		pdev = penv->pdev;
+-		rc = wcnss_trigger_config(pdev);
+-		if (rc)
+-			return -EFAULT;
++		if (wcnss_trigger_config(penv->pdev))
++			ret = -EFAULT;
+ 	}
++	mutex_unlock(&wcnss_start_lock);
+ 
+-	return rc;
++	return ret;
++}
++
++int wcnss_start_with_nv(void)
++{
++	const struct firmware *nv;
++	unsigned long deadline;
++	int ret = 0;
++
++	mutex_lock(&wcnss_start_lock);
++	if (!penv) {
++		ret = -ENODEV;
++		goto out;
++	}
++	if (penv->triggered)
++		goto out;
++
++	/* Validate the factory blob before starting the firmware watchdog. */
++	ret = request_firmware_direct(&nv, NVBIN_FILE, &penv->pdev->dev);
++	if (ret)
++		goto out;
++	if (nv->size <= sizeof(u32))
++		ret = -EINVAL;
++	release_firmware(nv);
++	if (!ret)
++		ret = wcnss_trigger_config(penv->pdev);
++out:
++	mutex_unlock(&wcnss_start_lock);
++	if (ret)
++		return ret;
++
++	deadline = jiffies + msecs_to_jiffies(8000);
++	while (!wcnss_device_ready() || !wcnss_cbc_complete()) {
++		if (time_after_eq(jiffies, deadline))
++			return -ETIMEDOUT;
++		msleep(50);
++	}
++
++	return 0;
+ }
++EXPORT_SYMBOL_GPL(wcnss_start_with_nv);
+ 
+ static ssize_t wcnss_wlan_read(struct file *fp, char __user
+ 			*buffer, size_t count, loff_t *position)
+diff --git a/drivers/staging/android/lowmemorykiller.c b/drivers/staging/android/lowmemorykiller.c
+index adcb2ea7..2c97f2ec 100644
+--- a/drivers/staging/android/lowmemorykiller.c
++++ b/drivers/staging/android/lowmemorykiller.c
+@@ -46,6 +46,7 @@
+ #include <linux/delay.h>
+ #include <linux/swap.h>
+ #include <linux/fs.h>
++#include <linux/poll.h>
+ #include <linux/cpuset.h>
+ #include <linux/vmpressure.h>
+ #include <linux/freezer.h>
+diff --git a/drivers/video/fbdev/core/fbmem.c b/drivers/video/fbdev/core/fbmem.c
+index 52bbbc47..e1de27d0 100644
+--- a/drivers/video/fbdev/core/fbmem.c
++++ b/drivers/video/fbdev/core/fbmem.c
+@@ -903,8 +903,13 @@ fb_pan_display(struct fb_info *info, struct fb_var_screeninfo *var)
+ 
+ 	if (err || !info->fbops->fb_pan_display ||
+ 	    var->yoffset > info->var.yres_virtual - yres ||
+-	    var->xoffset > info->var.xres_virtual - info->var.xres)
++	    var->xoffset > info->var.xres_virtual - info->var.xres) {
++		pr_err_ratelimited("fb_pan_display EINVAL: err=%d yoff=%u yres=%u yv=%u xoff=%u xres=%u xv=%u ypan=%u xpan=%u vmode=%u\n",
++			err, var->yoffset, yres, info->var.yres_virtual,
++			var->xoffset, info->var.xres, info->var.xres_virtual,
++			fix->ypanstep, fix->xpanstep, var->vmode);
+ 		return -EINVAL;
++	}
+ 
+ 	if ((err = info->fbops->fb_pan_display(var, info)))
+ 		return err;
+diff --git a/drivers/video/fbdev/msm/mdp3.c b/drivers/video/fbdev/msm/mdp3.c
+index 9c0d5247..521caae9 100644
+--- a/drivers/video/fbdev/msm/mdp3.c
++++ b/drivers/video/fbdev/msm/mdp3.c
+@@ -1635,7 +1635,7 @@ u32 mdp3_fb_stride(u32 fb_index, u32 xres, int bpp)
+ 	 */
+ 
+ 	if (fb_index == 0)
+-		return ALIGN(xres, 32) * bpp;
++		return xres * bpp;
+ 	else
+ 		return xres * bpp;
+ }
+diff --git a/drivers/video/fbdev/msm/mdp3_ctrl.c b/drivers/video/fbdev/msm/mdp3_ctrl.c
+index f84ec771..5e4a8ed6 100644
+--- a/drivers/video/fbdev/msm/mdp3_ctrl.c
++++ b/drivers/video/fbdev/msm/mdp3_ctrl.c
+@@ -1775,6 +1775,26 @@ static void mdp3_ctrl_pan_display(struct msm_fb_data_type *mfd)
+ 		mdp3_ctrl_reset_countdown(mdp3_session, mfd);
+ 		mdp3_ctrl_notify(mdp3_session, MDP_NOTIFY_FRAME_BEGIN);
+ 		mdp3_ctrl_clk_enable(mfd, 1);
++		if (mdp3_ctrl_get_intf_type(mfd) ==
++			MDP3_DMA_OUTPUT_SEL_SPI_CMD) {
++			u32 spi_stride = fbi->var.xres * (fbi->var.bits_per_pixel / 8);
++			rc = mdss_spi_panel_kickoff(mdp3_session->panel,
++				(char *)mfd->fbi->screen_base + offset,
++				fbi->fix.smem_len - offset,
++				spi_stride);
++			pr_info_ratelimited("argon_spi_kickoff: off=%u len=%u stride=%u rc=%d\n",
++				offset, fbi->fix.smem_len - offset,
++				spi_stride, rc);
++			if (rc < 0)
++				mdp3_ctrl_notify(mdp3_session,
++					MDP_NOTIFY_FRAME_TIMEOUT);
++			else
++				mdp3_ctrl_notify(mdp3_session,
++					MDP_NOTIFY_FRAME_DONE);
++			mdp3_ctrl_notify(mdp3_session,
++				MDP_NOTIFY_FRAME_FLUSHED);
++			goto pan_spi_done;
++		}
+ 		if (mdp3_session->first_commit) {
+ 			rc = mdp3_map_pan_buff_immediate(mfd);
+ 			if (IS_ERR_VALUE(rc))
+@@ -1797,6 +1817,8 @@ static void mdp3_ctrl_pan_display(struct msm_fb_data_type *mfd)
+ 		mdp3_session->dma_active = 1;
+ 		reinit_completion(&mdp3_session->dma_completion);
+ 		mdp3_ctrl_notify(mdp3_session, MDP_NOTIFY_FRAME_FLUSHED);
++pan_spi_done:
++		;
+ 	} else {
+ 		pr_debug("mdp3_ctrl_pan_display no memory, stop interface");
+ 		mdp3_clk_enable(1, 0);
+diff --git a/drivers/video/fbdev/msm/mdss_dsi_panel.c b/drivers/video/fbdev/msm/mdss_dsi_panel.c
+index 91e4e7f6..aad093fb 100755
+--- a/drivers/video/fbdev/msm/mdss_dsi_panel.c
++++ b/drivers/video/fbdev/msm/mdss_dsi_panel.c
+@@ -36,8 +36,8 @@
+ #define VSYNC_DELAY msecs_to_jiffies(17)
+ #define EVERDISPLAY_320X360_CMD_SIGNATURE 0x018001
+ #define VISIONOX_402X476_CMD_SIGNATURE 0x098001
+-extern unsigned int oppo_panel_id;
+-extern unsigned int panel_present;
++unsigned int oppo_panel_id;
++unsigned int panel_present;
+ 
+ DEFINE_LED_TRIGGER(bl_led_trigger);
+ 
+diff --git a/drivers/video/fbdev/msm/mdss_smmu.c b/drivers/video/fbdev/msm/mdss_smmu.c
+index a9a878e6..63e7ac41 100644
+--- a/drivers/video/fbdev/msm/mdss_smmu.c
++++ b/drivers/video/fbdev/msm/mdss_smmu.c
+@@ -303,9 +303,9 @@ static struct dma_buf_attachment *mdss_smmu_dma_buf_attach_v2(
+ {
+ 	struct mdss_smmu_client *mdss_smmu = mdss_smmu_get_cb(domain);
+ 
+-	if (!mdss_smmu) {
+-		pr_err("not able to get smmu context\n");
+-		return NULL;
++	if (!mdss_smmu || !mdss_smmu->dev) {
++		pr_warn_once("smmu context unavailable, falling back to direct dev\n");
++		return dma_buf_attach(dma_buf, dev);
+ 	}
+ 
+ 	return dma_buf_attach(dma_buf, mdss_smmu->dev);
+diff --git a/drivers/video/fbdev/msm/mdss_spi_panel.c b/drivers/video/fbdev/msm/mdss_spi_panel.c
+index 86a1c1c3..994b4ec3 100644
+--- a/drivers/video/fbdev/msm/mdss_spi_panel.c
++++ b/drivers/video/fbdev/msm/mdss_spi_panel.c
+@@ -58,16 +58,18 @@ static int mdss_spi_panel_reset(struct mdss_panel_data *pdata, int enable)
+ 
+ 	if (enable) {
+ 		rc = gpio_request(ctrl_pdata->rst_gpio, "disp_rst_n");
+-		if (rc) {
++		if (rc && rc != -EBUSY) {
+ 			pr_err("display reset gpio request failed\n");
+ 			return rc;
+ 		}
++		rc = 0;
+ 
+ 		rc = gpio_request(ctrl_pdata->disp_dc_gpio, "disp_dc");
+-		if (rc) {
++		if (rc && rc != -EBUSY) {
+ 			pr_err("display dc gpio request failed\n");
+ 			return rc;
+ 		}
++		rc = 0;
+ 
+ 		if (!pinfo->cont_splash_enabled) {
+ 			for (i = 0; i < pdata->panel_info.rst_seq_len; ++i) {
+@@ -458,6 +460,22 @@ int mdss_spi_panel_kickoff(struct mdss_panel_data *pdata,
+ 	if (rc == 0)
+ 		pr_err("wait panel TE time out\n");
+ 
++	{
++		static const u8 cmd_caset = 0x2A, cmd_raset = 0x2B, cmd_ramwr = 0x2C;
++		static const u8 caset[4] = { 0x00, 0x00, 0x00, 0xEF };
++		static const u8 raset[4] = { 0x00, 0x00, 0x01, 0x3F };
++		gpio_direction_output(ctrl_pdata->disp_dc_gpio, 0);
++		mdss_spi_tx_command(&cmd_caset);
++		gpio_direction_output(ctrl_pdata->disp_dc_gpio, 1);
++		mdss_spi_tx_parameter(caset, sizeof(caset));
++		gpio_direction_output(ctrl_pdata->disp_dc_gpio, 0);
++		mdss_spi_tx_command(&cmd_raset);
++		gpio_direction_output(ctrl_pdata->disp_dc_gpio, 1);
++		mdss_spi_tx_parameter(raset, sizeof(raset));
++		gpio_direction_output(ctrl_pdata->disp_dc_gpio, 0);
++		mdss_spi_tx_command(&cmd_ramwr);
++		gpio_direction_output(ctrl_pdata->disp_dc_gpio, 1);
++	}
+ 	rc = mdss_spi_tx_pixel(tx_buf, ctrl_pdata->byte_pre_frame);
+ 	mutex_unlock(&ctrl_pdata->spi_tx_mutex);
+ 
+diff --git a/include/linux/wcnss_wlan.h b/include/linux/wcnss_wlan.h
+index 6fa28abb..91b007c6 100644
+--- a/include/linux/wcnss_wlan.h
++++ b/include/linux/wcnss_wlan.h
+@@ -135,6 +135,7 @@ void wcnss_resume_notify(void);
+ void wcnss_riva_log_debug_regs(void);
+ void wcnss_pronto_log_debug_regs(void);
+ int wcnss_is_hw_pronto_ver3(void);
++int wcnss_start_with_nv(void);
+ int wcnss_device_ready(void);
+ bool wcnss_cbc_complete(void);
+ int wcnss_device_is_shutdown(void);
+diff --git a/include/media/media-device.h b/include/media/media-device.h
+index ef93e213..78447b46 100644
+--- a/include/media/media-device.h
++++ b/include/media/media-device.h
+@@ -52,10 +52,16 @@ struct media_entity_notify {
+  * struct media_device_ops - Media device operations
+  * @link_notify: Link state change notification callback. This callback is
+  *		 called with the graph_mutex held.
++ * @describe_legacy_entity: Describe an entity for userspace that uses the
++ *		 original media entity type and group. The legacy ioctls also
++ *		 use entity indices with this callback. The topology ioctl is
++ *		 unaffected.
+  */
+ struct media_device_ops {
+ 	int (*link_notify)(struct media_link *link, u32 flags,
+ 			   unsigned int notification);
++	void (*describe_legacy_entity)(const struct media_entity *entity,
++				      struct media_entity_desc *desc);
+ };
+ 
+ /**
+diff --git a/include/soc/qcom/msm_tz_smmu.h b/include/soc/qcom/msm_tz_smmu.h
+index 1ae1dd94..2a305ae9 100644
+--- a/include/soc/qcom/msm_tz_smmu.h
++++ b/include/soc/qcom/msm_tz_smmu.h
+@@ -58,18 +58,6 @@ int msm_iommu_sec_pgtbl_init(void);
+ int register_iommu_sec_ptbl(void);
+ bool arm_smmu_skip_write(void __iomem *addr);
+ 
+-/* Donot write to smmu global space with CONFIG_MSM_TZ_SMMU */
+-#undef writel_relaxed
+-#undef writeq_relaxed
+-#define writel_relaxed(v, c)	do {					\
+-	if (!arm_smmu_skip_write(c))					\
+-		((void)__raw_writel((__force u32)cpu_to_le32(v), (c)));	\
+-	} while (0)
+-
+-#define writeq_relaxed(v, c) do {					\
+-	if (!arm_smmu_skip_write(c))					\
+-		((void)__raw_writeq((__force u64)cpu_to_le64(v), (c)));	\
+-	} while (0)
+ #else
+ 
+ static inline int msm_tz_smmu_atos_start(struct device *dev, int cb_num)
+diff --git a/include/soc/qcom/smd.h b/include/soc/qcom/smd.h
+index 9853a932..3a36ed22 100644
+--- a/include/soc/qcom/smd.h
++++ b/include/soc/qcom/smd.h
+@@ -80,6 +80,8 @@ enum {
+ 
+ #ifdef CONFIG_MSM_SMD
+ int smd_close(smd_channel_t *ch);
++/* Stop notifications before returning, including SMD_EVENT_REOPEN_READY. */
++int smd_close_no_notify(smd_channel_t *ch);
+ 
+ /* passing a null pointer for data reads and discards */
+ int smd_read(smd_channel_t *ch, void *data, int len);
+diff --git a/include/uapi/linux/Kbuild b/include/uapi/linux/Kbuild
+index 5da3634e..8301ad77 100644
+--- a/include/uapi/linux/Kbuild
++++ b/include/uapi/linux/Kbuild
+@@ -287,6 +287,23 @@ header-y += mroute6.h
+ header-y += mroute.h
+ header-y += msdos_fs.h
+ header-y += msg.h
++header-y += msm_audio.h
++header-y += msm_audio_aac.h
++header-y += msm_audio_ac3.h
++header-y += msm_audio_alac.h
++header-y += msm_audio_amrnb.h
++header-y += msm_audio_amrwb.h
++header-y += msm_audio_amrwbplus.h
++header-y += msm_audio_ape.h
++header-y += msm_audio_calibration.h
++header-y += msm_audio_g711.h
++header-y += msm_audio_g711_dec.h
++header-y += msm_audio_mvs.h
++header-y += msm_audio_qcp.h
++header-y += msm_audio_sbc.h
++header-y += msm_audio_voicememo.h
++header-y += msm_audio_wma.h
++header-y += msm_audio_wmapro.h
+ header-y += msm_ion.h
+ header-y += msm_ipc.h
+ header-y += msm_kgsl.h
+diff --git a/include/uapi/linux/videodev2.h b/include/uapi/linux/videodev2.h
+index e01f0da6..5430275d 100644
+--- a/include/uapi/linux/videodev2.h
++++ b/include/uapi/linux/videodev2.h
+@@ -2205,6 +2205,8 @@ struct v4l2_streamparm {
+  */
+ #define V4L2_EVENT_MSM_VIDC_PORT_SETTINGS_BITDEPTH_CHANGED_INSUFFICIENT \
+ 		(V4L2_EVENT_MSM_VIDC_START + 4)
++/* The legacy Qualcomm codec expects a close event at the same value. */
++#define V4L2_EVENT_MSM_VIDC_CLOSE_DONE (V4L2_EVENT_MSM_VIDC_START + 4)
+ #define V4L2_EVENT_MSM_VIDC_SYS_ERROR	(V4L2_EVENT_MSM_VIDC_START + 5)
+ #define V4L2_EVENT_MSM_VIDC_RELEASE_BUFFER_REFERENCE \
+ 		(V4L2_EVENT_MSM_VIDC_START + 6)
+diff --git a/include/uapi/sound/Kbuild b/include/uapi/sound/Kbuild
+index 9578d8bd..5ca841f1 100644
+--- a/include/uapi/sound/Kbuild
++++ b/include/uapi/sound/Kbuild
+@@ -5,12 +5,17 @@ header-y += asound.h
+ header-y += asound_fm.h
+ header-y += compress_offload.h
+ header-y += compress_params.h
++header-y += audio_effects.h
++header-y += devdep_params.h
+ header-y += emu10k1.h
+ header-y += firewire.h
+ header-y += hdsp.h
+ header-y += hdspm.h
++header-y += lsm_params.h
++header-y += msmcal-hwdep.h
+ header-y += sb16_csp.h
+ header-y += sfnt_info.h
+ header-y += tlv.h
+ header-y += usb_stream.h
++header-y += voice_params.h
+ header-y += snd_sst_tokens.h
+diff --git a/sound/soc/Kconfig b/sound/soc/Kconfig
+index 182d92ef..1694d66d 100644
+--- a/sound/soc/Kconfig
++++ b/sound/soc/Kconfig
+@@ -57,6 +57,7 @@ source "sound/soc/mediatek/Kconfig"
+ source "sound/soc/mxs/Kconfig"
+ source "sound/soc/pxa/Kconfig"
+ source "sound/soc/qcom/Kconfig"
++source "sound/soc/msm/Kconfig"
+ source "sound/soc/rockchip/Kconfig"
+ source "sound/soc/samsung/Kconfig"
+ source "sound/soc/sh/Kconfig"
+diff --git a/sound/soc/Makefile b/sound/soc/Makefile
+index 9a30f21d..248a992b 100644
+--- a/sound/soc/Makefile
++++ b/sound/soc/Makefile
+@@ -37,6 +37,7 @@ obj-$(CONFIG_SND_SOC)	+= omap/
+ obj-$(CONFIG_SND_SOC)	+= kirkwood/
+ obj-$(CONFIG_SND_SOC)	+= pxa/
+ obj-$(CONFIG_SND_SOC)	+= qcom/
++obj-$(CONFIG_SND_SOC)	+= msm/
+ obj-$(CONFIG_SND_SOC)	+= rockchip/
+ obj-$(CONFIG_SND_SOC)	+= samsung/
+ obj-$(CONFIG_SND_SOC)	+= sh/
+diff --git a/sound/soc/codecs/Kconfig b/sound/soc/codecs/Kconfig
+index c67667bb..366e3d6b 100644
+--- a/sound/soc/codecs/Kconfig
++++ b/sound/soc/codecs/Kconfig
+@@ -1089,4 +1089,14 @@ config SND_SOC_TPA6130A2
+ 	tristate "Texas Instruments TPA6130A2 headphone amplifier"
+ 	depends on I2C
+ 
++config SND_SOC_MSM8X16_WCD
++	tristate
++
++config SND_SOC_WCD_MBHC
++	tristate
++	default y if SND_SOC_MSM8X16_WCD=y
++
++config SND_SOC_MSM_STUB
++	tristate
++
+ endmenu
+diff --git a/sound/soc/codecs/Makefile b/sound/soc/codecs/Makefile
+index 958cd491..5cacf748 100644
+--- a/sound/soc/codecs/Makefile
++++ b/sound/soc/codecs/Makefile
+@@ -436,7 +436,15 @@ obj-$(CONFIG_SND_SOC_WM9713)	+= snd-soc-wm9713.o
+ obj-$(CONFIG_SND_SOC_WM_ADSP)	+= snd-soc-wm-adsp.o
+ obj-$(CONFIG_SND_SOC_WM_HUBS)	+= snd-soc-wm-hubs.o
+ 
++snd-soc-wcd-mbhc-objs := wcd-mbhc-v2.o
++snd-soc-msm8952-wcd-objs := msm8x16-wcd.o msm8x16-wcd-tables.o
++snd-soc-msm-stub-objs := msm_stub.o
++
+ # Amp
+ obj-$(CONFIG_SND_SOC_MAX9877)	+= snd-soc-max9877.o
+ obj-$(CONFIG_SND_SOC_MAX98504)	+= snd-soc-max98504.o
+ obj-$(CONFIG_SND_SOC_TPA6130A2)	+= snd-soc-tpa6130a2.o
++obj-$(CONFIG_SND_HWDEP)		+= wcdcal-hwdep.o
++obj-$(CONFIG_SND_SOC_MSM8X16_WCD) += snd-soc-msm8952-wcd.o msm8916-wcd-irq.o
++obj-$(CONFIG_SND_SOC_WCD_MBHC)	+= snd-soc-wcd-mbhc.o
++obj-$(CONFIG_SND_SOC_MSM_STUB)	+= snd-soc-msm-stub.o
