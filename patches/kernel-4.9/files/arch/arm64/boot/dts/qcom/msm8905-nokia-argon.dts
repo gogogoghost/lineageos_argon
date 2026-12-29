@@ -172,8 +172,8 @@
 		input-name = "matrix_keypad";
 		pinctrl-names = "default";
 		pinctrl-0 = <&argon_keypad_rows &argon_keypad_cols>;
-		debounce-delay-ms = <10>;
-		col-scan-delay-us = <7>;
+		debounce-delay-ms = <35>;
+		col-scan-delay-us = <20>;
 		gpio-activelow;
 		row-gpios = <&msm_gpio 97 0>, <&msm_gpio 96 0>,
 			    <&msm_gpio 95 0>, <&msm_gpio 94 0>;
@@ -196,7 +196,7 @@
 			gpios = <&msm_gpio 90 GPIO_ACTIVE_LOW>;
 			linux,code = <103>;
 			gpio-key,wakeup;
-			debounce-interval = <15>;
+			debounce-interval = <35>;
 		};
 
 		end {
@@ -204,7 +204,7 @@
 			gpios = <&msm_gpio 98 GPIO_ACTIVE_LOW>;
 			linux,code = <116>;
 			gpio-key,wakeup;
-			debounce-interval = <15>;
+			debounce-interval = <35>;
 		};
 	};
 
