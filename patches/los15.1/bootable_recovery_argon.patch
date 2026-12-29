@@ -1,0 +1,367 @@
+diff --git a/device.cpp b/device.cpp
+index 13eb7d2..379e068 100644
+--- a/device.cpp
++++ b/device.cpp
+@@ -19,7 +19,7 @@
+ #define ARRAY_SIZE(A) (sizeof(A)/sizeof(*(A)))
+ 
+ // *** Main menu ***
+-static const menu_type_t MAIN_MENU_TYPE = MT_GRID;
++static const menu_type_t MAIN_MENU_TYPE = MT_LIST;
+ static const MenuItem MAIN_MENU_ITEMS[] = {
+   MenuItem("Reboot",        "ic_reboot",           "ic_reboot_sel"),
+   MenuItem("Apply update",  "ic_system_update",    "ic_system_update_sel"),
+@@ -154,16 +154,19 @@ int Device::HandleMenuKey(int key, bool visible) {
+   switch (key) {
+     case KEY_RIGHTSHIFT:
+     case KEY_DOWN:
++    case KEY_RIGHT:
+     case KEY_VOLUMEDOWN:
+     case KEY_MENU:
+       return kHighlightDown;
+ 
+     case KEY_LEFTSHIFT:
+     case KEY_UP:
++    case KEY_LEFT:
+     case KEY_VOLUMEUP:
+     case KEY_SEARCH:
+       return kHighlightUp;
+ 
++    case KEY_OK:
+     case KEY_ENTER:
+     case KEY_POWER:
+     case BTN_MOUSE:
+diff --git a/minui/graphics_fbdev.cpp b/minui/graphics_fbdev.cpp
+index b705db8..3a48da5 100644
+--- a/minui/graphics_fbdev.cpp
++++ b/minui/graphics_fbdev.cpp
+@@ -28,7 +28,7 @@
+ 
+ #include "minui/minui.h"
+ 
+-MinuiBackendFbdev::MinuiBackendFbdev() : gr_draw(nullptr), fb_fd(-1) {}
++MinuiBackendFbdev::MinuiBackendFbdev() : double_buffered(false), rgb565_mode(false), gr_draw(nullptr), displayed_buffer(0), fb_fd(-1) {}
+ 
+ void MinuiBackendFbdev::Blank(bool blank) {
+   int ret = ioctl(fb_fd, FBIOBLANK, blank ? FB_BLANK_POWERDOWN : FB_BLANK_UNBLANK);
+@@ -36,7 +36,17 @@ void MinuiBackendFbdev::Blank(bool blank) {
+ }
+ 
+ void MinuiBackendFbdev::SetDisplayedFramebuffer(unsigned n) {
+-  if (n > 1 || !double_buffered) return;
++  if (n > 1 || (!double_buffered && !rgb565_mode)) return;
++
++  if (rgb565_mode) {
++    vi.yoffset = n * gr_framebuffer[0].height;
++    vi.activate = FB_ACTIVATE_VBL;
++    if (ioctl(fb_fd, FBIOPAN_DISPLAY, &vi) < 0) {
++      perror("pan failed");
++    }
++    displayed_buffer = n;
++    return;
++  }
+ 
+   vi.yres_virtual = gr_framebuffer[0].height * 2;
+   vi.yoffset = n * gr_framebuffer[0].height;
+@@ -115,12 +125,35 @@ GRSurface* MinuiBackendFbdev::Init() {
+     memcpy(gr_framebuffer + 1, gr_framebuffer, sizeof(GRSurface));
+     gr_framebuffer[1].data =
+         gr_framebuffer[0].data + gr_framebuffer[0].height * gr_framebuffer[0].row_bytes;
+-
+-    gr_draw = gr_framebuffer + 1;
+-
+   } else {
+     double_buffered = false;
++  }
+ 
++  if (vi.bits_per_pixel == 16 && vi.red.offset == 11 && vi.green.offset == 5 &&
++      vi.blue.offset == 0) {
++    // minui draws in 32-bit RGBX8888; render offscreen and convert to RGB565 on Flip().
++    rgb565_mode = true;
++    gr_draw = static_cast<GRSurface*>(malloc(sizeof(GRSurface)));
++    if (!gr_draw) {
++      perror("failed to allocate rgb565 surface header");
++      close(fd);
++      return nullptr;
++    }
++    gr_draw->width = vi.xres;
++    gr_draw->height = vi.yres;
++    gr_draw->pixel_bytes = 4;
++    gr_draw->row_bytes = vi.xres * 4;
++    gr_draw->data = static_cast<unsigned char*>(malloc(gr_draw->height * gr_draw->row_bytes));
++    if (!gr_draw->data) {
++      perror("failed to allocate rgb565 draw buffer");
++      free(gr_draw);
++      gr_draw = nullptr;
++      close(fd);
++      return nullptr;
++    }
++  } else if (double_buffered) {
++    gr_draw = gr_framebuffer + 1;
++  } else {
+     // Without double-buffering, we allocate RAM for a buffer to
+     // draw in, and then "flipping" the buffer consists of a
+     // memcpy from the buffer we allocated to the framebuffer.
+@@ -138,7 +171,8 @@ GRSurface* MinuiBackendFbdev::Init() {
+   fb_fd = fd;
+   SetDisplayedFramebuffer(0);
+ 
+-  printf("framebuffer: %d (%d x %d)\n", fb_fd, gr_draw->width, gr_draw->height);
++  printf("framebuffer: %d (%d x %d, bpp=%d, rgb565=%d)\n", fb_fd, gr_draw->width, gr_draw->height,
++         vi.bits_per_pixel, rgb565_mode ? 1 : 0);
+ 
+   Blank(true);
+   Blank(false);
+@@ -147,6 +181,23 @@ GRSurface* MinuiBackendFbdev::Init() {
+ }
+ 
+ GRSurface* MinuiBackendFbdev::Flip() {
++  if (rgb565_mode) {
++    unsigned next = double_buffered ? (1 - displayed_buffer) : 0;
++    const uint8_t* src = gr_draw->data;
++    uint8_t* dst = gr_framebuffer[next].data;
++    for (int y = 0; y < gr_draw->height; ++y) {
++      uint16_t* line = reinterpret_cast<uint16_t*>(dst);
++      for (int x = 0; x < gr_draw->width; ++x) {
++        line[x] = ((src[4 * x] & 0xF8) << 8) |
++                  ((src[4 * x + 1] & 0xFC) << 3) |
++                  (src[4 * x + 2] >> 3);
++      }
++      src += gr_draw->row_bytes;
++      dst += gr_framebuffer[next].row_bytes;
++    }
++    SetDisplayedFramebuffer(next);
++    return gr_draw;
++  }
+   if (double_buffered) {
+     // Change gr_draw to point to the buffer currently displayed,
+     // then flip the driver so we're displaying the other buffer
+@@ -164,7 +215,7 @@ MinuiBackendFbdev::~MinuiBackendFbdev() {
+   close(fb_fd);
+   fb_fd = -1;
+ 
+-  if (!double_buffered && gr_draw) {
++  if ((rgb565_mode || !double_buffered) && gr_draw) {
+     free(gr_draw->data);
+     free(gr_draw);
+   }
+diff --git a/minui/graphics_fbdev.h b/minui/graphics_fbdev.h
+index 107e195..6e86e34 100644
+--- a/minui/graphics_fbdev.h
++++ b/minui/graphics_fbdev.h
+@@ -35,6 +35,7 @@ class MinuiBackendFbdev : public MinuiBackend {
+ 
+   GRSurface gr_framebuffer[2];
+   bool double_buffered;
++  bool rgb565_mode;
+   GRSurface* gr_draw;
+   int displayed_buffer;
+   fb_var_screeninfo vi;
+diff --git a/screen_ui.cpp b/screen_ui.cpp
+index 5d9d39f..c3b5ba3 100644
+--- a/screen_ui.cpp
++++ b/screen_ui.cpp
+@@ -310,36 +310,38 @@ void ScreenRecoveryUI::draw_foreground_locked(int& y) {
+   }
+ }
+ 
+-/* Lineage teal: #167c80 */
++/* OrangeOS dark & citrus theme (#0D1016 bg, #FF7A00 accent) */
+ void ScreenRecoveryUI::SetColor(UIElement e) const {
+   switch (e) {
+     case STATUSBAR:
+-      gr_color(255, 255, 255, 255);
++      gr_color(0xA4, 0xAE, 0xBE, 255);
+       break;
+     case INFO:
+-      gr_color(249, 194, 0, 255);
++      gr_color(0xFF, 0xA9, 0x4D, 255);
+       break;
+     case HEADER:
+-      gr_color(247, 0, 6, 255);
++      gr_color(0xFF, 0x7A, 0x00, 255);
+       break;
+     case MENU:
++      gr_color(0xE8, 0xED, 0xF5, 255);
++      break;
+     case MENU_SEL_BG:
+-      gr_color(0xd8, 0xd8, 0xd8, 255);
++      gr_color(0xFF, 0x7A, 0x00, 255);
+       break;
+     case MENU_SEL_BG_ACTIVE:
+-      gr_color(138, 135, 134, 255);
++      gr_color(0xCC, 0x62, 0x00, 255);
+       break;
+     case MENU_SEL_FG:
+-      gr_color(0x16, 0x7c, 0x80, 255);
++      gr_color(0x0D, 0x10, 0x16, 255);
+       break;
+     case LOG:
+-      gr_color(196, 196, 196, 255);
++      gr_color(0xC4, 0xCC, 0xD8, 255);
+       break;
+     case TEXT_FILL:
+-      gr_color(0, 0, 0, 160);
++      gr_color(0x0D, 0x10, 0x16, 200);
+       break;
+     default:
+-      gr_color(255, 255, 255, 255);
++      gr_color(0xE8, 0xED, 0xF5, 255);
+       break;
+   }
+ }
+@@ -487,6 +489,38 @@ void ScreenRecoveryUI::draw_statusbar_locked() {
+  *   * 1/32: Margin
+  */
+ void ScreenRecoveryUI::draw_header_locked(int& y) {
++  if (gr_fb_height() <= 400) {
++    y = kMarginHeight + char_height_ + 8;
++    if (!menu_is_main_) {
++      GRSurface* icon = (menu_sel == -1 ? ic_back_sel : ic_back);
++      int icon_w = gr_get_width(icon);
++      int icon_h = gr_get_height(icon);
++      if (menu_sel == -1) {
++        SetColor(MENU_SEL_BG);
++        DrawHighlightBar(6, y - 2, 32, icon_h + 4);
++      }
++      gr_blit(icon, 0, 0, icon_w, icon_h, 14, y);
++      SetColor(HEADER);
++      gr_text(gr_menu_font(), 44, y + 1, "Back", true);
++      y += icon_h + 8;
++    } else {
++      GRSurface* icon = logo_image;
++      if (icon) {
++        int icon_w = gr_get_width(icon);
++        int icon_h = gr_get_height(icon);
++        int icon_x = kMarginWidth + (gr_fb_width() - icon_w) / 2;
++        gr_blit(icon, 0, 0, icon_w, icon_h, icon_x, y);
++        y += icon_h + 6;
++      }
++      const char* title = "OrangeOS Recovery";
++      int tx = kMarginWidth + (gr_fb_width() - (int)strlen(title) * menu_char_width_) / 2;
++      SetColor(HEADER);
++      gr_text(gr_menu_font(), tx > 0 ? tx : 4, y, title, true);
++      y += menu_char_height_ + 8;
++    }
++    return;
++  }
++
+   int h_unit = gr_fb_width() / 9;
+   int v_unit = gr_fb_height() / 16;
+ 
+@@ -519,38 +553,36 @@ void ScreenRecoveryUI::draw_header_locked(int& y) {
+ }
+ 
+ void ScreenRecoveryUI::draw_text_menu_locked(int& y) {
+-  static constexpr int kMenuIndent = 4;
++  static constexpr int kMenuIndent = 12;
+   int x = kMarginWidth + kMenuIndent;
+ 
+   draw_statusbar_locked();
+   draw_header_locked(y);
+ 
+   if (menu_headers_) {
+-    SetColor(HEADER);
+-    // Ignore kMenuIndent, which is not taken into account by text_cols_.
+-    y += DrawWrappedTextLines(kMarginWidth, y, menu_headers_);
++    SetColor(INFO);
++    y += DrawWrappedTextLines(kMarginWidth + 8, y, menu_headers_);
+ 
+-    SetColor(MENU);
++    SetColor(HEADER);
+     y += DrawHorizontalRule(y) + 4;
+   }
+ 
+   menu_start_y_ = y;
++  int row_pad = (gr_fb_height() <= 400) ? 5 : menu_char_height_;
++  int row_h = menu_char_height_ + row_pad * 2;
+   int i;
+-  for (i = menu_show_start; i < (int)menu_items_.size() && y < gr_fb_height(); ++i) {
++  for (i = menu_show_start; i < (int)menu_items_.size() && y + row_h <= gr_fb_height() - 22; ++i) {
+     const ScreenMenuItem& item = menu_items_.at(i);
+     if (i == menu_sel) {
++      SetColor(MENU_SEL_BG);
++      DrawHighlightBar(6, y, gr_fb_width() - 12, row_h);
+       SetColor(MENU_SEL_FG);
+-      y += menu_char_height_;
+-      gr_text(gr_menu_font(), x, y, item.text().c_str(), false);
+-      y += menu_char_height_;
+-      y += menu_char_height_;
++      gr_text(gr_menu_font(), x, y + row_pad, item.text().c_str(), true);
+     } else {
+       SetColor(MENU);
+-      y += menu_char_height_;
+-      gr_text(gr_menu_font(), x, y, item.text().c_str(), false);
+-      y += menu_char_height_;
+-      y += menu_char_height_;
++      gr_text(gr_menu_font(), x, y + row_pad, item.text().c_str(), false);
+     }
++    y += row_h + 2;
+   }
+   menu_show_count = i - menu_show_start;
+ }
+@@ -619,7 +651,7 @@ void ScreenRecoveryUI::draw_grid_menu_locked(int& y) {
+ // locked.
+ void ScreenRecoveryUI::draw_screen_locked() {
+   pagesIdentical = false;
+-  gr_color(0, 0, 0, 255);
++  gr_color(0x0D, 0x10, 0x16, 255);
+   gr_clear();
+ 
+   int y = kMarginHeight;
+@@ -635,8 +667,14 @@ void ScreenRecoveryUI::draw_screen_locked() {
+       break;
+     }
+ 
+-    // Draw version info
+-    if (menu_is_main_) {
++    // Draw compact footer hint on small screens or version info on large screens
++    if (gr_fb_height() <= 400) {
++      const char* hint = menu_is_main_ ? "Linux 4.9 | OK:Select" : "OK:Select  Back:Return";
++      int text_x = kMarginWidth + (gr_fb_width() - (int)strlen(hint) * char_width_) / 2;
++      int text_y = gr_fb_height() - char_height_ - 4;
++      SetColor(STATUSBAR);
++      DrawTextLine(text_x > 0 ? text_x : 4, text_y, hint, false);
++    } else if (menu_is_main_) {
+       int text_x, text_y;
+       text_x = kMarginWidth + (gr_fb_width() - (android_version_.size() * char_width_)) / 2;
+       text_y = gr_fb_height() - 2 * (char_height_ + 4);
+@@ -821,9 +859,12 @@ bool ScreenRecoveryUI::Init(const std::string& locale) {
+   // width is 41/45 of the screen width.
+   GRSurface* image;
+   LoadBitmap("logo_image", &image);
+-  if ((int)gr_get_width(image) > gr_fb_width() * 41 / 45) {
+-      float scale = (float)gr_fb_width() / (float)gr_get_width(image) *
+-                    (41.0f / 45.0f);
++  int max_w = gr_fb_width() * 41 / 45;
++  int max_h = (gr_fb_height() <= 400) ? 56 : gr_fb_height() / 4;
++  if (image && ((int)gr_get_width(image) > max_w || (int)gr_get_height(image) > max_h)) {
++      float scale_w = (float)max_w / (float)gr_get_width(image);
++      float scale_h = (float)max_h / (float)gr_get_height(image);
++      float scale = (scale_w < scale_h) ? scale_w : scale_h;
+       GRSurface* scaled_image;
+       res_create_scaled_surface(&scaled_image, image, scale, scale);
+       logo_image = scaled_image;
+diff --git a/ui.cpp b/ui.cpp
+index ee91cae..217cf19 100644
+--- a/ui.cpp
++++ b/ui.cpp
+@@ -596,9 +596,16 @@ void RecoveryUI::CancelWaitKey()
+ }
+ 
+ bool RecoveryUI::IsUsbConnected() {
+-  int fd = open("/sys/class/android_usb/android0/state", O_RDONLY);
++  int fd = open("/sys/class/udc/msm_hsusb/state", O_RDONLY);
++  if (fd >= 0) {
++    char buf = 0;
++    int connected = (TEMP_FAILURE_RETRY(read(fd, &buf, 1)) == 1) && (buf == 'c' || buf == 'C');
++    close(fd);
++    return connected;
++  }
++
++  fd = open("/sys/class/android_usb/android0/state", O_RDONLY);
+   if (fd < 0) {
+-    printf("failed to open /sys/class/android_usb/android0/state: %s\n", strerror(errno));
+     return 0;
+   }
+ 

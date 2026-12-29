@@ -7,7 +7,7 @@
 | 模块 | 状态 | 备注 |
 | --- | --- | --- |
 | Linux `4.9.112-argon` 启动 | 已验证 | `#77` 稳定启动至用户态；`msm8952.c` 零警告，禁用空 `qcom,leds@a300`，键盘防抖已提升至 `35ms` / `20us` |
-| Recovery (`mmcblk0p27`) | 已验证 | 原厂 3.10.49 内核，带 `/sbin/su` 与 ADB |
+| Recovery (`mmcblk0p27`) | 已升级至 4.9 已验证 | **OrangeOS Recovery**（LineageOS 15.1 + Linux `4.9.112-argon #77`），原生 `uid=0(root)` ConfigFS ADB（无需 `/sbin/su`）、RGB565 `240×320` 橙色列表界面与实时电量、物理方向键/`OK` 适配、`panic=5`；旧版 3.10.49 Recovery 已完整备份于 `backups/working-recovery/` |
 | 240×320 `gc9305` SPI 显示 | 已验证 | 画面正常；`argon_spi_kickoff` 已降为 `pr_debug`；开机 logo 后偶发花屏待收尾 |
 | Adreno 304 GPU / EGL / Gralloc | 已验证 | 启用 `GL_RENDER_DIRECT_TO_FRAMEBUFFER_QCOM` 与 `debug.hwui.{use_buffer_age,use_partial_updates}=false`，消除局部黑屏与切屏黑闪 |
 | Wi-Fi (`prima` `wlan.ko`) | 已验证联网 | 已正常连接 AP 并获取 IPv4/IPv6；`SupplicantStaIfaceHal` 部分私有命令返回 `FAILURE_UNKNOWN`（非致命） |
@@ -27,7 +27,14 @@
 
 - 已刷入并完成完整 SHA-256 回读校验（零 `/data/app/` 覆盖，全量固化）：
   - `boot.img`（`mmcblk0p26`，`9105408` B）：`451a6d253bcad291f271010f18a51fd00f684bf4dadf439f7784869982fb5547`
+  - `recovery.img`（`mmcblk0p27`，`13850624` B）：`fa7811a9756bf90d17d0fc84eadc31541f3728bcfa13d1499792c44f5ce008bb`
   - `system.raw.img`（`mmcblk0p29`，`838860800` B）：`e96066185f3e1acdc80641d9c10058b99230c4dda8edefd9b90129ef82d5583b`
+- **新增 Linux `4.9.112-argon` OrangeOS Recovery（`mmcblk0p27`）**：
+  - 彻底告别旧版 3.10.49 内核与 `/sbin/su` 注入方案，直接基于 `los15.1/bootable/recovery` + Linux `4.9.112-argon #77` 构建（`patches/los15.1/bootable_recovery_argon.patch`、`device/nokia/argon/recovery/root/`、`device/nokia/argon/rootdir/recovery.fstab`）；
+  - `minui/graphics_fbdev` 新增 16-bit RGB565 离屏转换 + `FBIOPAN_DISPLAY`，匹配 `gc9305` SPI 屏零溢出；
+  - 深度适配 `240×320` 橙色主题列表界面（`8×14` 字体、`52×52` OrangeOS 橙片图标、实时电量显示、物理 `UP/DOWN/LEFT/RIGHT/OK/BACK` 导航）；
+  - `/init.recovery.qcom.rc` 实现 Linux 4.9 ConfigFS USB Gadget + 原生 root `adbd`（支持 `adb sideload`），`IsUsbConnected()` 适配 `/sys/class/udc/msm_hsusb/state`，背光控制与 `panic=5` 均已就绪；
+  - 实机 17 秒冷启动入 Recovery、`uid=0(root)`、`/system`/`/cache`/`/data` 挂载与帧缓冲截屏均验证通过，且已正常重启回 OrangeOS 主系统。
 - 本轮主要变更（多语言 T9 输入法 + 系统 UI 深度适配）：
   - **新增 `:ime` / `KeypadIME`（`cc.jaxy.oos.ime`）**：零 SQLite、自研 `O(log N)` 二进制词典引擎（`ime/scripts/build_dicts.py` 生成，总 APK 仅 `1.1 MB`，实机常驻内存约 `14.2 MB` PSS）：
     - 内置 **7 种语言离线词典**：简体中文拼音（`zh.t9p`，412 音节 + 24,000 现代词组 + T9 简拼，源自 `rime-ice`）、英/法/德/西/俄 5 种 T9 词典（各 12k–15k 词，源自 AOSP LatinIME）、日语假名→汉字词典（`ja.t9j`，5k 词，源自 ICU EDICT），外加 `abc` 多击与 `123` 数字模式及 500 条本地 LRU 词频学习；

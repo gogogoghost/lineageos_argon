@@ -21,10 +21,13 @@ endif
 BOARD_KERNEL_IMAGE_NAME := zImage
 TARGET_SCREEN_WIDTH := 240
 TARGET_SCREEN_HEIGHT := 320
-TARGET_RECOVERY_FSTAB := device/nokia/argon/rootdir/fstab.qcom
+TARGET_RECOVERY_DENSITY := mdpi
+TARGET_RECOVERY_FSTAB := device/nokia/argon/rootdir/recovery.fstab
+BOARD_RECOVERY_NEEDS_FBIOPAN_DISPLAY := true
+TARGET_RECOVERY_BACKLIGHT_PATH := /sys/class/leds/lcd-backlight
 BOARD_KERNEL_BASE := 0x80000000
 BOARD_KERNEL_PAGESIZE := 2048
-BOARD_KERNEL_CMDLINE := console=ttyHSL0,115200,n8 androidboot.console=ttyHSL0 androidboot.hardware=qcom msm_rtb.filter=0x237 ehci-hcd.park=3 androidboot.bootdevice=7824900.sdhci lpm_levels.sleep_disabled=1 earlyprintk androidboot.selinux=permissive firmware_class.path=/vendor/firmware
+BOARD_KERNEL_CMDLINE := console=ttyHSL0,115200,n8 androidboot.console=ttyHSL0 androidboot.hardware=qcom msm_rtb.filter=0x237 ehci-hcd.park=3 androidboot.bootdevice=7824900.sdhci lpm_levels.sleep_disabled=1 earlyprintk androidboot.selinux=permissive firmware_class.path=/vendor/firmware panic=5
 BOARD_MKBOOTIMG_ARGS := --ramdisk_offset $(ARGON_RAMDISK_OFFSET) --tags_offset 0x00000100
 
 # Exact partition sizes from Nokia 8110 4G GPT (512-byte sectors).

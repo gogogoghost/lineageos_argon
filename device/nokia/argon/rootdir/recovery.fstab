@@ -1,0 +1,11 @@
+# Recovery fstab for Nokia 8110 4G (argon) - Linux 4.9.112-argon
+#<src>                   <mnt_point>  <type>  <mnt_flags and options>                          <fs_mgr_flags>
+/dev/block/mmcblk0p26    /boot        emmc    defaults                                         defaults
+/dev/block/mmcblk0p27    /recovery    emmc    defaults                                         defaults
+/dev/block/mmcblk0p16    /misc        emmc    defaults                                         defaults
+/dev/block/mmcblk0p21    /firmware    vfat    ro,nosuid,nodev,noexec                           wait,nofail
+/dev/block/mmcblk0p28    /persist     ext4    ro,noload,nosuid,nodev,noexec                    wait,nofail
+/dev/block/mmcblk0p29    /system      ext4    ro,barrier=1,discard                             wait
+/dev/block/mmcblk0p30    /cache       ext4    nosuid,nodev,noatime,barrier=1                   wait,check
+/dev/block/mmcblk0p32    /data        ext4    nosuid,nodev,noatime,barrier=1,noauto_da_alloc   wait,check
+/devices/platform/soc/7864900.sdhci/mmc_host*  /storage/sdcard1  vfat  nosuid,nodev  wait,voldmanaged=sdcard1:auto

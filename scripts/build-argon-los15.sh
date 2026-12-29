@@ -27,7 +27,12 @@ direct_gpu_patch="$root/patches/los15.1/frameworks_native_argon_gpu.patch"
 if ! git -C "$android/frameworks/native" apply --reverse --check "$direct_gpu_patch" 2>/dev/null; then
     git -C "$android/frameworks/native" apply "$direct_gpu_patch"
 fi
+recovery_patch="$root/patches/los15.1/bootable_recovery_argon.patch"
+if [[ -f "$recovery_patch" ]] && ! git -C "$android/bootable/recovery" apply --reverse --check "$recovery_patch" 2>/dev/null; then
+    git -C "$android/bootable/recovery" apply "$recovery_patch"
+fi
 install -m 0644 "$root/device/nokia/argon/argon_go.mk" "$android/device/nokia/argon/argon_go.mk"
+install -m 0644 "$root/device/nokia/argon/BoardConfig.mk" "$android/device/nokia/argon/BoardConfig.mk"
 install -m 0644 "$root/device/nokia/argon/manifest.xml" "$android/device/nokia/argon/manifest.xml"
 install -D -m 0644 "$root/device/nokia/argon/bootanimation/bootanimation.zip" \
     "$android/device/nokia/argon/bootanimation/bootanimation.zip"
@@ -41,6 +46,13 @@ for f in gpio-keys.kl matrix_keypad.kl qpnp_pon.kl; do
 done
 install -D -m 0644 "$root/device/nokia/argon/rootdir/init.qcom.rc" \
     "$android/device/nokia/argon/rootdir/init.qcom.rc"
+install -D -m 0644 "$root/device/nokia/argon/rootdir/recovery.fstab" \
+    "$android/device/nokia/argon/rootdir/recovery.fstab"
+if [[ -d "$root/device/nokia/argon/recovery/root" ]]; then
+    mkdir -p -- "$android/device/nokia/argon/recovery/root"
+    rsync -a --delete "$root/device/nokia/argon/recovery/root/" \
+        "$android/device/nokia/argon/recovery/root/"
+fi
 install -D -m 0644 "$root/device/nokia/argon/keypad/Android.mk" "$android/device/nokia/argon/keypad/Android.mk"
 rm -f -- "$android/device/nokia/argon/keypad/default-permissions-contacts.xml"
 for f in Android.mk memtrack_msm.c memtrack_msm.h kgsl.c; do
@@ -90,4 +102,5 @@ else
         "$staging/app/KeypadCalculator"
     rm -f -- "$staging/etc/default-permissions/default-permissions-contacts.xml"
 fi
-build_android bootimage systemimage
+# shellcheck disable=SC2086
+build_android ${ARGON_LOS15_TARGETS:-bootimage systemimage recoveryimage}
