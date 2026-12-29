@@ -34,6 +34,9 @@ PRODUCT_PACKAGES += \
     DownloadProvider \
     NotoSansCJK-Regular.ttc \
     NotoColorEmoji.ttf \
+    webview \
+    libwebviewchromium_loader \
+    libwebviewchromium_plat_support \
     bootanimation \
     LineageSettingsProvider \
     libcompiler_rt \

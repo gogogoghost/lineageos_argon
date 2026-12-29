@@ -19,7 +19,7 @@
 | 音频 HAL + 播放/录音 | 已验证 | `tinyplay` 440 Hz 出声；`tinycap` 采到真实信号（`rms=115.6`） |
 | Venus 硬件视频解码 | 已验证 | 720p H.264 / VP8 均成功解码 **24/24 帧及 EOS** |
 | KeyChain / 证书服务 | 已验证 | `com.android.keychain/.KeyChainService` 启动正常，`DevicePolicyManager` 零报错 |
-| 功能机应用套件 (`android_dumb_apps`) | 已完全替代原生 UI | 全部 13 个模块固化入 `/system`，原生 `SystemUI`/`TrebuchetGo`/`Settings`/`Camera2`/`PackageInstaller` 已 **100% 移除**；内置 `NotoSansCJK-Regular.ttc` 中日韩字体、`NotoColorEmoji.ttf` 彩色 Emoji、自研轻量多语言 T9/拼音输入法 `KeypadIME`、`FallbackHome`、OrangeOS 运行时权限弹窗、连点 7 次版本号解锁开发者选项 |
+| 功能机应用套件 (`android_dumb_apps`) | 已完全替代原生 UI | 全部 14 个模块（`cc.jaxy.oos.*` + `com.android.systemui`）固化入 `/system`，原生 `SystemUI`/`TrebuchetGo`/`Settings`/`Camera2`/`PackageInstaller` 已 **100% 移除**；内置 `NotoSansCJK-Regular.ttc`、`NotoColorEmoji.ttf`、**Chromium WebView `138.0.7204.63`**（单进程）、双模式浏览器 `KeypadBrowser`、多语言 T9/拼音输入法 `KeypadIME`、`default-permissions-oos.xml` 全量预授权 |
 | Memtrack HAL (`memtrack.msm8909` + HIDL) | 已验证 | `dumpsys meminfo` 实时上报 `GL mtrack: 6,156K`、`EGL mtrack: 1,800K` |
 | RIL / 蜂窝网络 | 未开始 | `init.qcom.rc` 当前设置 `ro.radio.noril yes` |
 
@@ -28,7 +28,11 @@
 - 已刷入并完成完整 SHA-256 回读校验（零 `/data/app/` 覆盖，全量固化）：
   - `boot.img`（`mmcblk0p26`，`9105408` B）：`451a6d253bcad291f271010f18a51fd00f684bf4dadf439f7784869982fb5547`
   - `recovery.img`（`mmcblk0p27`，`13850624` B）：`fa7811a9756bf90d17d0fc84eadc31541f3728bcfa13d1499792c44f5ce008bb`
-  - `system.raw.img`（`mmcblk0p29`，`838860800` B）：`e96066185f3e1acdc80641d9c10058b99230c4dda8edefd9b90129ef82d5583b`
+  - `system.raw.img`（`mmcblk0p29`，`838860800` B）：`15a6bda9c2462b7c7068f1d53574ede5bd8c8625aef5805c2d65a2e4610a20a8`
+- **新增 Chromium WebView `138.0.7204.63` + OrangeOS 双模式浏览器（`cc.jaxy.oos.browser`）**：
+  - 集成 LineageOS 官方最新支持 Android 8.1 的 ARMv7 **Chromium WebView `138.0.7204.63`**（Android Go 单进程模式 `Multiprocess enabled: false`），配合 `public.libraries.txt` 加入 `libwebviewchromium_plat_support.so` 与 `patches/los15.1/external_chromium_webview_extract_jni.patch` 提取 `/system/app/webview/lib/arm/libwebviewchromium.so`；
+  - 新增 `KeypadBrowser`（`99 KB` APK）：零内存主页 + 虚拟鼠标指针/滚屏双模式（`*` 切换、`OK` 模拟点击并自动触发 `KeypadIME` 网页输入、`2/8` 翻页、`1/3` 缩放、`0` 地址栏、内置域名广告拦截与无图省流）+ 一键（`5`）极速纯文本阅读模式；
+  - 实机真网压测（`m.baidu.com`）：Adreno 304 硬件加速渲染与滚屏流畅，浏览器总内存仅 **`83.0 MB` PSS（Private Dirty `41.5 MB`）**，系统仍余 **`154.9 MB` `MemAvailable` + `235 MB` 空闲 zram**，零崩溃、`/data/app/` 为空。
 - **新增 Linux `4.9.112-argon` OrangeOS Recovery（`mmcblk0p27`）**：
   - 彻底告别旧版 3.10.49 内核与 `/sbin/su` 注入方案，直接基于 `los15.1/bootable/recovery` + Linux `4.9.112-argon #77` 构建（`patches/los15.1/bootable_recovery_argon.patch`、`device/nokia/argon/recovery/root/`、`device/nokia/argon/rootdir/recovery.fstab`）；
   - `minui/graphics_fbdev` 新增 16-bit RGB565 离屏转换 + `FBIOPAN_DISPLAY`，匹配 `gc9305` SPI 屏零溢出；

@@ -31,6 +31,10 @@ recovery_patch="$root/patches/los15.1/bootable_recovery_argon.patch"
 if [[ -f "$recovery_patch" ]] && ! git -C "$android/bootable/recovery" apply --reverse --check "$recovery_patch" 2>/dev/null; then
     git -C "$android/bootable/recovery" apply "$recovery_patch"
 fi
+webview_patch="$root/patches/los15.1/external_chromium_webview_extract_jni.patch"
+if [[ -f "$webview_patch" ]] && ! git -C "$android/external/chromium-webview/patches" apply --reverse --check "$webview_patch" 2>/dev/null; then
+    git -C "$android/external/chromium-webview/patches" apply "$webview_patch"
+fi
 install -m 0644 "$root/device/nokia/argon/argon_go.mk" "$android/device/nokia/argon/argon_go.mk"
 install -m 0644 "$root/device/nokia/argon/BoardConfig.mk" "$android/device/nokia/argon/BoardConfig.mk"
 install -m 0644 "$root/device/nokia/argon/manifest.xml" "$android/device/nokia/argon/manifest.xml"
@@ -46,6 +50,8 @@ for f in gpio-keys.kl matrix_keypad.kl qpnp_pon.kl; do
 done
 install -D -m 0644 "$root/device/nokia/argon/rootdir/init.qcom.rc" \
     "$android/device/nokia/argon/rootdir/init.qcom.rc"
+install -D -m 0644 "$root/device/nokia/argon/etc/public.libraries.txt" \
+    "$android/device/nokia/argon/etc/public.libraries.txt"
 install -D -m 0644 "$root/device/nokia/argon/rootdir/recovery.fstab" \
     "$android/device/nokia/argon/rootdir/recovery.fstab"
 if [[ -d "$root/device/nokia/argon/recovery/root" ]]; then

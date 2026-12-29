@@ -19,4 +19,5 @@ libOpenSLES.so
 libstdc++.so
 libsync.so
 libvulkan.so
+libwebviewchromium_plat_support.so
 libz.so
