@@ -504,7 +504,7 @@ index cd1c7f10..6e7953d3 100644
  		VFL_TYPE_GRABBER, -1);
  	if (WARN_ON(rc < 0))
 diff --git a/drivers/media/platform/msm/camera_v2/isp/msm_isp_util_32.c b/drivers/media/platform/msm/camera_v2/isp/msm_isp_util_32.c
-index f6ca41cd..5bd1b913 100644
+index f6ca41cd..54470027 100644
 --- a/drivers/media/platform/msm/camera_v2/isp/msm_isp_util_32.c
 +++ b/drivers/media/platform/msm/camera_v2/isp/msm_isp_util_32.c
 @@ -11,6 +11,8 @@
@@ -516,7 +516,7 @@ index f6ca41cd..5bd1b913 100644
  #include <media/v4l2-subdev.h>
  #include <linux/ratelimit.h>
  
-@@ -699,6 +701,263 @@ static int msm_isp_proc_cmd_list(struct vfe_device *vfe_dev, void *arg)
+@@ -699,6 +701,288 @@ static int msm_isp_proc_cmd_list(struct vfe_device *vfe_dev, void *arg)
  #endif /* CONFIG_COMPAT */
  
  
@@ -613,6 +613,9 @@ index f6ca41cd..5bd1b913 100644
 +#define VIDIOC_MSM_ISP_LEGACY_UPDATE_STREAM \
 +	_IOWR('V', MSM_ISP_UPDATE_STREAM, \
 +	      struct msm_legacy_vfe_axi_stream_update_cmd)
++#define VIDIOC_MSM_ISP_LEGACY_UPDATE_STATS_STREAM \
++	_IOWR('V', MSM_ISP_UPDATE_STATS_STREAM, \
++	      struct msm_legacy_vfe_axi_stream_update_cmd)
 +#define VIDIOC_MSM_ISP_LEGACY_AXI_HALT \
 +	_IOWR('V', MSM_ISP_AXI_HALT, struct msm_legacy_vfe_axi_halt_cmd)
 +
@@ -620,6 +623,24 @@ index f6ca41cd..5bd1b913 100644
 +{
 +	return !IS_ENABLED(CONFIG_64BIT) &&
 +		of_machine_is_compatible("nokia,argon");
++}
++
++static uint32_t msm_isp_legacy_event_type(uint32_t event_type)
++{
++	switch (event_type) {
++	case ISP_EVENT_COMP_STATS_NOTIFY:
++		return ISP_EVENT_STATS_NOTIFY + ARGON_LEGACY_STATS_CFG_MAX;
++	case ISP_EVENT_WM_BUS_OVERFLOW:
++		return ISP_EVENT_BASE + 6;
++	case ISP_EVENT_STATS_OVERFLOW:
++		return ISP_EVENT_BASE + 7;
++	case ISP_EVENT_BUF_DONE:
++		return ISP_EVENT_BASE + 9;
++	case ISP_EVENT_FE_READ_DONE:
++		return ISP_EVENT_BASE + 10;
++	default:
++		return event_type;
++	}
 +}
 +
 +static long msm_isp_legacy_ioctl(struct vfe_device *vfe_dev,
@@ -740,7 +761,8 @@ index f6ca41cd..5bd1b913 100644
 +		mutex_unlock(&vfe_dev->core_mutex);
 +		break;
 +	}
-+	case VIDIOC_MSM_ISP_LEGACY_UPDATE_STREAM: {
++	case VIDIOC_MSM_ISP_LEGACY_UPDATE_STREAM:
++	case VIDIOC_MSM_ISP_LEGACY_UPDATE_STATS_STREAM: {
 +		struct msm_legacy_vfe_axi_stream_update_cmd *src = arg;
 +		struct msm_vfe_axi_stream_update_cmd *dst;
 +		u32 i, n;
@@ -766,7 +788,10 @@ index f6ca41cd..5bd1b913 100644
 +			       sizeof(du->plane_cfg));
 +		}
 +		mutex_lock(&vfe_dev->core_mutex);
-+		rc = msm_isp_update_axi_stream(vfe_dev, dst);
++		if (cmd == VIDIOC_MSM_ISP_LEGACY_UPDATE_STATS_STREAM)
++			rc = msm_isp_update_stats_stream(vfe_dev, dst);
++		else
++			rc = msm_isp_update_axi_stream(vfe_dev, dst);
 +		mutex_unlock(&vfe_dev->core_mutex);
 +		kfree(dst);
 +		break;
@@ -780,7 +805,7 @@ index f6ca41cd..5bd1b913 100644
  static long msm_isp_ioctl_unlocked(struct v4l2_subdev *sd,
  	unsigned int cmd, void *arg)
  {
-@@ -742,11 +1001,29 @@ static long msm_isp_ioctl_unlocked(struct v4l2_subdev *sd,
+@@ -742,11 +1026,30 @@ static long msm_isp_ioctl_unlocked(struct v4l2_subdev *sd,
  		mutex_unlock(&vfe_dev->core_mutex);
  		break;
  	}
@@ -801,6 +826,7 @@ index f6ca41cd..5bd1b913 100644
 +	case VIDIOC_MSM_ISP_LEGACY_CFG_STATS_STREAM:
 +	case VIDIOC_MSM_ISP_LEGACY_AXI_HALT:
 +	case VIDIOC_MSM_ISP_LEGACY_UPDATE_STREAM:
++	case VIDIOC_MSM_ISP_LEGACY_UPDATE_STATS_STREAM:
 +		if (!msm_isp_is_argon_legacy()) {
 +			rc = -EINVAL;
 +			break;
@@ -810,7 +836,7 @@ index f6ca41cd..5bd1b913 100644
  	case VIDIOC_MSM_ISP_RELEASE_STREAM:
  		mutex_lock(&vfe_dev->core_mutex);
  		rc = msm_isp_release_axi_stream(vfe_dev, arg);
-@@ -842,7 +1119,8 @@ static long msm_isp_ioctl_unlocked(struct v4l2_subdev *sd,
+@@ -842,7 +1145,8 @@ static long msm_isp_ioctl_unlocked(struct v4l2_subdev *sd,
  		break;
  
  	default:
@@ -820,6 +846,30 @@ index f6ca41cd..5bd1b913 100644
  		rc = -EINVAL;
  	}
  	return rc;
+@@ -964,10 +1268,11 @@ static int msm_isp_send_hw_cmd(struct vfe_device *vfe_dev,
+ 				(reg_cfg_cmd->u.dmi_info.hi_tbl_offset -
+ 				reg_cfg_cmd->u.dmi_info.lo_tbl_offset !=
+ 				(sizeof(uint32_t)))) {
+-				pr_err("%s:%d hi %d lo %d\n",
++				pr_err("%s:%d hi %d lo %d len %d cmd_len %d\n",
+ 					__func__, __LINE__,
+ 					reg_cfg_cmd->u.dmi_info.hi_tbl_offset,
+-					reg_cfg_cmd->u.dmi_info.hi_tbl_offset);
++					reg_cfg_cmd->u.dmi_info.lo_tbl_offset,
++					reg_cfg_cmd->u.dmi_info.len, cmd_len);
+ 				return -EINVAL;
+ 			}
+ 			if (reg_cfg_cmd->u.dmi_info.len <= sizeof(uint32_t)) {
+@@ -1280,7 +1585,8 @@ int msm_isp_send_event(struct vfe_device *vfe_dev,
+ 
+ 	memset(&isp_event, 0, sizeof(struct v4l2_event));
+ 	isp_event.id = 0;
+-	isp_event.type = event_type;
++	isp_event.type = msm_isp_is_argon_legacy() ?
++		msm_isp_legacy_event_type(event_type) : event_type;
+ 
+ 	memcpy(&isp_event.u.data[0], event_data,
+ 		sizeof(struct msm_isp32_event_data));
 diff --git a/drivers/media/platform/msm/camera_v2/msm.c b/drivers/media/platform/msm/camera_v2/msm.c
 index 6e71254c..670710ed 100644
 --- a/drivers/media/platform/msm/camera_v2/msm.c
