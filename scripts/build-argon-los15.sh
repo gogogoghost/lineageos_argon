@@ -33,6 +33,8 @@ install -D -m 0644 "$root/device/nokia/argon/bootanimation/bootanimation.zip" \
     "$android/device/nokia/argon/bootanimation/bootanimation.zip"
 install -D -m 0644 "$root/device/nokia/argon/overlay/frameworks/base/core/res/res/values/config.xml" \
     "$android/device/nokia/argon/overlay/frameworks/base/core/res/res/values/config.xml"
+install -D -m 0644 "$root/device/nokia/argon/overlay/frameworks/base/core/res/res/values/dimens.xml" \
+    "$android/device/nokia/argon/overlay/frameworks/base/core/res/res/values/dimens.xml"
 install -D -m 0644 "$root/device/nokia/argon/keypad/Android.mk" "$android/device/nokia/argon/keypad/Android.mk"
 rm -f -- "$android/device/nokia/argon/keypad/default-permissions-contacts.xml"
 for f in Android.mk memtrack_msm.c memtrack_msm.h kgsl.c; do
