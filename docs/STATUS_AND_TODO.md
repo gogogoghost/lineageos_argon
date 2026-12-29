@@ -46,7 +46,7 @@
 
 1. **已知小问题**：
    - 按键背光 `qcom,leds@c000` 在 Linux 4.9 下受限于 SPMI 仲裁器拒绝 APPS 写入，仍保持禁用。
-   - `KeypadInstaller` 移除重复 `MANAGE_APP_PERMISSIONS` filter 后的更新已热装实机并更新 `out/keypad-apks/installer.apk`，下次整包构建 `system.img` 时自动固化。
+   - 最新日常应用打磨（`SystemUI` 快捷控制与真机手电筒、`Launcher` 手电筒/长按 `#` 静音、`Phone` 通话记录与存号发短信、`Contacts` 快捷操作、`Messages` 联系人匹配与删除、`Calendar` 新建日程与跳日期、`Calculator` 百分比与历史记录）及 `init.qcom.rc` 手电筒 `0666` 权限均已热装实机验证，下次整包构建 `boot.img` + `system.img` 时自动固化。
 2. **硬件收尾**：
    - 验证 Android 系统提示音/媒体播放与耳机/听筒路由（`EAR_S`、`HPHL`/`HPHR`）；
    - 按需排查 `SupplicantStaIfaceHal` 私有命令返回 `FAILURE_UNKNOWN`、`Power` HAL 缺失告警、`LightsService: Light 2` 告警；

@@ -25,7 +25,7 @@ on boot
     chmod 0664 /sys/class/leds/lcd-backlight/brightness
     write /sys/class/leds/lcd-backlight/brightness 255
     chown system system /sys/class/leds/flashlight/brightness
-    chmod 0640 /sys/class/leds/flashlight/brightness
+    chmod 0666 /sys/class/leds/flashlight/brightness
     # rmt_storage starts in class core and triggers modem/ADSP boot once running.
     setprop ro.radio.noril yes
     setprop persist.sys.usb.config adb

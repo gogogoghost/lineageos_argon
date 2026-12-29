@@ -39,6 +39,8 @@ for f in gpio-keys.kl matrix_keypad.kl qpnp_pon.kl; do
     install -D -m 0644 "$root/device/nokia/argon/keylayout/$f" \
         "$android/device/nokia/argon/keylayout/$f"
 done
+install -D -m 0644 "$root/device/nokia/argon/rootdir/init.qcom.rc" \
+    "$android/device/nokia/argon/rootdir/init.qcom.rc"
 install -D -m 0644 "$root/device/nokia/argon/keypad/Android.mk" "$android/device/nokia/argon/keypad/Android.mk"
 rm -f -- "$android/device/nokia/argon/keypad/default-permissions-contacts.xml"
 for f in Android.mk memtrack_msm.c memtrack_msm.h kgsl.c; do
