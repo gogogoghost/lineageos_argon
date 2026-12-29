@@ -489,6 +489,10 @@
 			qcom,battery-data = <&argon_battery_data>;
 		};
 
+		qcom,leds@a300 {
+			status = "disabled";
+		};
+
 		qcom,leds@c000 {
 			compatible = "qcom,leds-qpnp";
 			reg = <0xc000 0x100>;

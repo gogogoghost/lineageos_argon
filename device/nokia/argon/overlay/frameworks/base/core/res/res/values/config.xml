@@ -2,4 +2,7 @@
 <resources>
     <bool name="config_supportLongPressPowerWhenNonInteractive">true</bool>
     <string name="config_powerKeyTorchLedPath" translatable="false">/sys/class/leds/flashlight/brightness</string>
+    <bool name="config_lidControlsSleep">true</bool>
+    <bool name="config_lidControlsScreenLock">true</bool>
+    <integer name="config_lidKeyboardAccessibility">1</integer>
 </resources>

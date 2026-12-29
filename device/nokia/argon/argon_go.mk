@@ -18,13 +18,19 @@ PRODUCT_SYSTEM_SERVER_JARS += \
     org.lineageos.platform \
     org.lineageos.hardware
 
-# Android Go UI and the required HAL services.
+# Reference shared feature-phone apps from android_dumb_apps without copying sources.
+ifneq ($(strip $(ANDROID_DUMB_APPS_APK_DIR)),)
+include $(ANDROID_DUMB_APPS_DIR)/lineageos/dumb_apps.mk
+else
+PRODUCT_PACKAGES += SystemUI TrebuchetGo
+endif
+
+# Platform Settings supplies Android configuration and credential activities.
 PRODUCT_PACKAGES += \
-    SystemUI \
-    TrebuchetGo \
     Settings \
     PackageInstaller \
     Provision \
+    KeyChain \
     MediaProvider \
     DownloadProvider \
     bootanimation \
@@ -54,7 +60,10 @@ PRODUCT_PACKAGES += \
     android.hardware.health@1.0-service \
     android.hardware.light@2.0-impl \
     android.hardware.light@2.0-service \
-    lights.argon
+    lights.argon \
+    android.hardware.memtrack@1.0-impl \
+    android.hardware.memtrack@1.0-service \
+    memtrack.msm8909
 
 # Camera HAL and sensor tuning from the Argon factory image.
 ARGON_CAMERA_LIBRARIES := $(wildcard device/nokia/argon/prebuilt/camera/lib/*.so)
@@ -167,7 +176,14 @@ PRODUCT_DEFAULT_PROPERTY_OVERRIDES += \
 PRODUCT_PROPERTY_OVERRIDES += \
     ro.sf.lcd_density=120 \
     ro.hardware.egl=adreno \
+    ro.orangeos.name=OrangeOS \
+    ro.orangeos.version=0.1 \
+    ro.keypad.form_factor=slider \
+    ro.argon.gpu.direct_rendering=true \
+    debug.hwui.use_buffer_age=false \
+    debug.hwui.use_partial_updates=false \
     ro.hardware.gralloc=msm8909 \
+    ro.hardware.memtrack=msm8909 \
     ro.hardware.camera=msm8909 \
     ro.hardware.lights=argon \
     ro.config.low_ram=true \

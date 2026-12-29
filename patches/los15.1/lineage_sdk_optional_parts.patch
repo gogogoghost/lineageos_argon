@@ -1,0 +1,23 @@
+diff --git a/sdk/src/java/org/lineageos/internal/lineageparts/LineagePartsPreference.java b/sdk/src/java/org/lineageos/internal/lineageparts/LineagePartsPreference.java
+index d1261bf..4d8c955 100644
+--- a/sdk/src/java/org/lineageos/internal/lineageparts/LineagePartsPreference.java
++++ b/sdk/src/java/org/lineageos/internal/lineageparts/LineagePartsPreference.java
+@@ -39,7 +39,8 @@ public class LineagePartsPreference extends RemotePreference {
+         mContext = context;
+         mPart = PartsList.get(context).getPartInfo(getKey());
+         if (mPart == null) {
+-            throw new RuntimeException("Part not found: " + getKey());
++            setAvailable(false);
++            return;
+         }
+ 
+         updatePreference();
+@@ -56,7 +57,7 @@ public class LineagePartsPreference extends RemotePreference {
+ 
+     @Override
+     public void onRemoteUpdated(Bundle bundle) {
+-        if (bundle.containsKey(PartsList.EXTRA_PART)) {
++        if (mPart != null && bundle.containsKey(PartsList.EXTRA_PART)) {
+             PartInfo update = bundle.getParcelable(PartsList.EXTRA_PART);
+             if (update != null) {
+                 mPart.updateFrom(update);

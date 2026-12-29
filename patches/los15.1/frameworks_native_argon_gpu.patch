@@ -1,0 +1,58 @@
+diff --git a/opengl/libs/EGL/eglApi.cpp b/opengl/libs/EGL/eglApi.cpp
+index 94dfe6a..9dabcb6 100644
+--- a/opengl/libs/EGL/eglApi.cpp
++++ b/opengl/libs/EGL/eglApi.cpp
+@@ -33,6 +33,7 @@
+ #include <cutils/properties.h>
+ #include <log/log.h>
+ 
++#include <algorithm>
+ #include <condition_variable>
+ #include <deque>
+ #include <mutex>
+@@ -938,6 +939,23 @@ EGLBoolean eglDestroyContext(EGLDisplay dpy, EGLContext ctx)
+     return result;
+ }
+ 
++static void configureWindowFramebuffer(egl_context_t* context) {
++    context->framebufferConfigured = true;
++    static const bool directFramebuffer = property_get_bool("ro.argon.gpu.direct_rendering", false);
++    if (!directFramebuffer) return;
++
++    const auto& extensions = context->tokenized_gl_extensions;
++    if (std::find(extensions.begin(), extensions.end(), "GL_QCOM_binning_control") == extensions.end()) {
++        return;
++    }
++
++    // Argon's Adreno 304 stack resolves corrupted tiles in window buffers.
++    // Draw to the window buffer with GLES without the GMEM binning pass.
++    context->cnx->hooks[context->version]->gl.glHint(
++            GL_BINNING_CONTROL_HINT_QCOM, GL_RENDER_DIRECT_TO_FRAMEBUFFER_QCOM);
++    ALOGD("Enabled direct GLES rendering to the Argon window framebuffer");
++}
++
+ EGLBoolean eglMakeCurrent(  EGLDisplay dpy, EGLSurface draw,
+                             EGLSurface read, EGLContext ctx)
+ {
+@@ -1017,6 +1035,9 @@ EGLBoolean eglMakeCurrent(  EGLDisplay dpy, EGLSurface draw,
+         if (c) {
+             setGLHooksThreadSpecific(c->cnx->hooks[c->version]);
+             egl_tls_t::setContext(ctx);
++            if (d && d->getNativeWindow() && !c->framebufferConfigured) {
++                configureWindowFramebuffer(c);
++            }
+             _c.acquire();
+             _r.acquire();
+             _d.acquire();
+diff --git a/opengl/libs/EGL/egl_object.h b/opengl/libs/EGL/egl_object.h
+index 7c3075c..34f72b8 100644
+--- a/opengl/libs/EGL/egl_object.h
++++ b/opengl/libs/EGL/egl_object.h
+@@ -171,6 +171,7 @@ public:
+     EGLSurface draw;
+     egl_connection_t const* cnx;
+     int version;
++    bool framebufferConfigured = false;
+     std::string gl_extensions;
+     std::vector<std::string> tokenized_gl_extensions;
+ };

@@ -473,10 +473,19 @@ index cc8de566..3968b750 100644
  	upad->flags = kpad->flags;
  }
 diff --git a/drivers/media/platform/msm/camera_v2/camera/camera.c b/drivers/media/platform/msm/camera_v2/camera/camera.c
-index cd1c7f10..01f13c22 100644
+index cd1c7f10..6e7953d3 100644
 --- a/drivers/media/platform/msm/camera_v2/camera/camera.c
 +++ b/drivers/media/platform/msm/camera_v2/camera/camera.c
-@@ -922,6 +922,8 @@ int camera_init_v4l2(struct device *dev, unsigned int *session)
+@@ -92,6 +92,8 @@ static int camera_v4l2_querycap(struct file *filep, void *fh,
+ 	int rc;
+ 	struct v4l2_event event;
+ 
++	strlcpy(cap->driver, "msm_camera", sizeof(cap->driver));
++	strlcpy(cap->card, "msm-sensor", sizeof(cap->card));
+ 	if (msm_is_daemon_present() == false)
+ 		return 0;
+ 
+@@ -922,6 +924,8 @@ int camera_init_v4l2(struct device *dev, unsigned int *session)
  			sizeof(v4l2_dev->mdev->model));
  
  	v4l2_dev->mdev->dev = dev;
@@ -484,6 +493,15 @@ index cd1c7f10..01f13c22 100644
 +		v4l2_dev->mdev->ops = &msm_camera_legacy_media_ops;
  
  	rc = media_device_register(v4l2_dev->mdev);
+ 	if (WARN_ON(rc < 0))
+@@ -946,6 +950,8 @@ int camera_init_v4l2(struct device *dev, unsigned int *session)
+ 	pvdev->vdev->ioctl_ops = &camera_v4l2_ioctl_ops;
+ 	pvdev->vdev->minor     = -1;
+ 	pvdev->vdev->vfl_type  = VFL_TYPE_GRABBER;
++	pvdev->vdev->device_caps = V4L2_CAP_VIDEO_CAPTURE_MPLANE |
++				   V4L2_CAP_STREAMING;
+ 	rc = video_register_device(pvdev->vdev,
+ 		VFL_TYPE_GRABBER, -1);
  	if (WARN_ON(rc < 0))
 diff --git a/drivers/media/platform/msm/camera_v2/isp/msm_isp_util_32.c b/drivers/media/platform/msm/camera_v2/isp/msm_isp_util_32.c
 index f6ca41cd..5bd1b913 100644
@@ -803,7 +821,7 @@ index f6ca41cd..5bd1b913 100644
  	}
  	return rc;
 diff --git a/drivers/media/platform/msm/camera_v2/msm.c b/drivers/media/platform/msm/camera_v2/msm.c
-index 6e71254c..dd1360b6 100644
+index 6e71254c..670710ed 100644
 --- a/drivers/media/platform/msm/camera_v2/msm.c
 +++ b/drivers/media/platform/msm/camera_v2/msm.c
 @@ -37,7 +37,7 @@ static struct list_head    ordered_sd_list;
@@ -907,6 +925,15 @@ index 6e71254c..dd1360b6 100644
 +		msm_v4l2_dev->mdev->ops = &msm_camera_legacy_media_ops;
  
  	rc = media_device_register(msm_v4l2_dev->mdev);
+ 	if (WARN_ON(rc < 0))
+@@ -1390,6 +1419,8 @@ static int msm_probe(struct platform_device *pdev)
+ 	pvdev->vdev->ioctl_ops = &g_msm_ioctl_ops;
+ 	pvdev->vdev->minor     = -1;
+ 	pvdev->vdev->vfl_type  = VFL_TYPE_GRABBER;
++	pvdev->vdev->device_caps = V4L2_CAP_VIDEO_CAPTURE_MPLANE |
++				   V4L2_CAP_STREAMING;
+ 	rc = video_register_device(pvdev->vdev,
+ 		VFL_TYPE_GRABBER, -1);
  	if (WARN_ON(rc < 0))
 diff --git a/drivers/media/platform/msm/camera_v2/msm.h b/drivers/media/platform/msm/camera_v2/msm.h
 index 2ada45eb..c317bf19 100644

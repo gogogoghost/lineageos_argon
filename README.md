@@ -20,6 +20,10 @@
 - **已跑通并固化**：Linux `4.9.112-argon #73` 启动、LineageOS 15.1 开机、240×320 `gc9305` SPI 显示与开机动画、Adreno 304 EGL/Gralloc、`prima` Wi-Fi (`wlan.ko`)、蓝牙 (`bt_smd`)、电池驱动 (`argon-battery`)、背光/手电筒/震动、物理按键、相机预览（`ArgonCameraTest` 30fps 流，`camera.device@1.0-impl.so` 已固化）、Modem PIL (`subsys2 ONLINE RELATED`) + `rmt_storage` 自动拉起、QDSP6v2 APRv3 (`apr_audio_svc OPENED`)、`msm8909-skub-snd-card` 声卡、`audio.primary.msm8909.so` 自动加载（`audio_route` 0 报错）、`tinyplay` 扬声器出声（用户已确认）及 `tinycap` 录音（`rms=115.6`）。
 - **部分验证 / 待收尾**：Venus 硬解（`OMX.qcom.video.decoder.{avc,vp8}` `component_init` 成功，待完整帧解码验证）、`Camera2` 退出等待 `display.qservice` 超时、开机 logo 后偶发花屏、Android 系统提示音与耳机/听筒路由测试、RIL/蜂窝网络（`ro.radio.noril yes`）。详见 [docs/STATUS_AND_TODO.md](docs/STATUS_AND_TODO.md)。
 
+## 键盘应用
+
+功能机应用套件与独立 SystemUI 已抽离至共享仓库 `~/project/android_dumb_apps`，供多个 LineageOS/AOSP 设备共同引用。集成方式、UI 重构与构建命令见 [键盘应用](docs/KEYPAD_APPS.md)。
+
 ## 构建命令
 
 ```bash
