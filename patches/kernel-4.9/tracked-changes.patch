@@ -3080,6 +3080,52 @@ index adcb2ea7..2c97f2ec 100644
  #include <linux/cpuset.h>
  #include <linux/vmpressure.h>
  #include <linux/freezer.h>
+diff --git a/drivers/usb/phy/phy-msm-usb.c b/drivers/usb/phy/phy-msm-usb.c
+index 25b9d6af..10ca5a24 100755
+--- a/drivers/usb/phy/phy-msm-usb.c
++++ b/drivers/usb/phy/phy-msm-usb.c
+@@ -2683,7 +2683,12 @@ static void msm_otg_init_sm(struct msm_otg *motg)
+ 				clear_bit(ID, &motg->inputs);
+ 			} else if (pdata->default_mode == USB_PERIPHERAL) {
+ 				set_bit(ID, &motg->inputs);
+-				set_bit(B_SESS_VLD, &motg->inputs);
++				if (!motg->extcon_vbus ||
++				    extcon_get_cable_state_(motg->extcon_vbus,
++							    EXTCON_USB))
++					set_bit(B_SESS_VLD, &motg->inputs);
++				else
++					clear_bit(B_SESS_VLD, &motg->inputs);
+ 			} else {
+ 				set_bit(ID, &motg->inputs);
+ 				clear_bit(B_SESS_VLD, &motg->inputs);
+@@ -2735,7 +2740,12 @@ static void msm_otg_init_sm(struct msm_otg *motg)
+ 				clear_bit(B_SESS_VLD, &motg->inputs);
+ 		} else if (pdata->otg_control == OTG_USER_CONTROL) {
+ 			set_bit(ID, &motg->inputs);
+-			set_bit(B_SESS_VLD, &motg->inputs);
++			if (!motg->extcon_vbus ||
++			    extcon_get_cable_state_(motg->extcon_vbus,
++						    EXTCON_USB))
++				set_bit(B_SESS_VLD, &motg->inputs);
++			else
++				clear_bit(B_SESS_VLD, &motg->inputs);
+ 		}
+ 		break;
+ 	default:
+@@ -3747,9 +3757,10 @@ static int msm_otg_extcon_register(struct msm_otg *motg)
+ 
+ static void msm_otg_handle_initial_extcon(struct msm_otg *motg)
+ {
+-	if (motg->extcon_vbus && extcon_get_cable_state_(motg->extcon_vbus,
+-							EXTCON_USB))
+-		msm_otg_vbus_notifier(&motg->vbus_nb, true, motg->extcon_vbus);
++	if (motg->extcon_vbus)
++		msm_otg_vbus_notifier(&motg->vbus_nb,
++			extcon_get_cable_state_(motg->extcon_vbus, EXTCON_USB),
++			motg->extcon_vbus);
+ 
+ 	if (motg->extcon_id && extcon_get_cable_state_(motg->extcon_id,
+ 							EXTCON_USB_HOST))
 diff --git a/drivers/video/fbdev/core/fbmem.c b/drivers/video/fbdev/core/fbmem.c
 index 52bbbc47..e1de27d0 100644
 --- a/drivers/video/fbdev/core/fbmem.c

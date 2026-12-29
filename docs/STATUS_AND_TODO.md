@@ -1,12 +1,12 @@
 # 当前状态与后续待办
 
-更新时间：2026-12-29
+更新时间：2026-12-30
 
 ## 1. 功能状态矩阵
 
 | 模块 | 状态 | 备注 |
 | --- | --- | --- |
-| Linux `4.9.112-argon` 启动 | 已验证 | `#77` 稳定启动至用户态；`msm8952.c` 零警告，禁用空 `qcom,leds@a300`，键盘防抖已提升至 `35ms` / `20us` |
+| Linux `4.9.112-argon` 启动与休眠 | 已验证 | `#83` 稳定启动；开机后切 `schedutil`（`800–1094 MHz`）、`lpm_levels_legacy` 已启用、`argon-battery` 提供 `usb` psy + `extcon0` 联动 USB 拔线 LPM、`prima` 默认开启 WoWLAN `any`，`pm_test=core` 全链路（含 CPU1 热插拔与 `syscore`）零失败 |
 | Recovery (`mmcblk0p27`) | 已升级至 4.9 已验证 | **OrangeOS Recovery**（LineageOS 15.1 + Linux `4.9.112-argon #77`），原生 `uid=0(root)` ConfigFS ADB（无需 `/sbin/su`）、RGB565 `240×320` 橙色列表界面与实时电量、物理方向键/`OK` 适配、`panic=5`；旧版 3.10.49 Recovery 已完整备份于 `backups/working-recovery/` |
 | 240×320 `gc9305` SPI 显示 | 已验证 | 画面正常；`argon_spi_kickoff` 已降为 `pr_debug`；开机 logo 后偶发花屏待收尾 |
 | Adreno 304 GPU / EGL / Gralloc | 已验证 | 启用 `GL_RENDER_DIRECT_TO_FRAMEBUFFER_QCOM` 与 `debug.hwui.{use_buffer_age,use_partial_updates}=false`，消除局部黑屏与切屏黑闪 |
@@ -53,8 +53,8 @@
 
 ## 3. 已知问题与后续待办
 
-1. **最新内核验证（`#80`）**：
-   - `boot.img`（`mmcblk0p26`，`9105408` B）：`974d1e8bcf9df93d740148cfb1df0d51f3a270bda67f65f678d215a72bea9e13`（含 `#78` 相机 3A 统计事件修复、`#79` 按键背光 `qcom,leds@c000` / `spmi-pmic-arb` v2 修复，以及 `#80` `argon-battery` PM8909 充电插拔中断与 30s 电量轮询 `power_supply_changed()` 实时上报）。
+1. **最新内核验证（`#83`）**：
+   - `boot.img`（`mmcblk0p26`，`9105408` B）：`c69267f5ba403b76b7c2514a17bb8afb9faef6c8e43607d888c87f3c269ffca7`、`wlan.ko`：`3d6b4c92981278289057311aee909a19929beb854cfae8fb128baeee038be78a`（含 `#78` 相机 3A 修复、`#79` 按键背光 `qcom,leds@c000`、`#80` 充电中断实时上报、`#82/#83` 深度休眠与续航优化：`schedutil` `800–1094 MHz`、禁用常驻 `argon_logcat`、`argon-battery` `extcon0` 联动 `msm_otg` 拔线进 LPM + `usbin-valid`/`chg-gone` 唤醒中断、`prima` 默认 WoWLAN `any` 防止挂起断网中止休眠）。
 2. **硬件收尾**：
    - 验证 Android 系统提示音/媒体播放与耳机/听筒路由（`EAR_S`、`HPHL`/`HPHR`）；
    - 按需排查 `SupplicantStaIfaceHal` 私有命令返回 `FAILURE_UNKNOWN`、`Power` HAL 缺失告警；

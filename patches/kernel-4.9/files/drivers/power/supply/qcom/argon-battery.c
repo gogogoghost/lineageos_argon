@@ -3,6 +3,7 @@
 
 #include <linux/batterydata-lib.h>
 #include <linux/bitops.h>
+#include <linux/extcon.h>
 #include <linux/interrupt.h>
 #include <linux/module.h>
 #include <linux/of_batterydata.h>
@@ -26,15 +27,24 @@
 #define ARGON_BATT_POLL_MS		30000
 #define ARGON_BATT_IRQ_DEBOUNCE_MS	100
 
+static const unsigned int argon_battery_extcon_cables[] = {
+	EXTCON_USB,
+	EXTCON_USB_HOST,
+	EXTCON_NONE,
+};
+
 struct argon_battery {
 	struct device *dev;
 	struct qpnp_vadc_chip *vadc;
 	struct regmap *regmap;
 	struct power_supply *batt_psy;
 	struct power_supply *usb_psy;
+	struct extcon_dev *extcon;
 	struct delayed_work poll_work;
 	struct bms_battery_data profile;
 	struct pc_temp_ocv_lut ocv;
+	int wake_irqs[2];
+	int wake_irq_count;
 	int last_usb_online;
 	int last_chg_on;
 	int last_capacity;
@@ -85,6 +95,9 @@ static void argon_battery_poll_work(struct work_struct *work)
 		battery->last_usb_online = usb_online;
 		usb_changed = true;
 		batt_changed = true;
+		if (battery->extcon)
+			extcon_set_state_sync(battery->extcon, EXTCON_USB,
+					      usb_online > 0);
 	}
 	if (chg_on >= 0 && chg_on != battery->last_chg_on) {
 		battery->last_chg_on = chg_on;
@@ -201,6 +214,8 @@ static int argon_battery_get(struct power_supply *supply,
 
 static enum power_supply_property argon_usb_properties[] = {
 	POWER_SUPPLY_PROP_ONLINE,
+	POWER_SUPPLY_PROP_PRESENT,
+	POWER_SUPPLY_PROP_REAL_TYPE,
 };
 
 static int argon_usb_get(struct power_supply *supply,
@@ -210,13 +225,22 @@ static int argon_usb_get(struct power_supply *supply,
 	struct argon_battery *battery = power_supply_get_drvdata(supply);
 	int ret;
 
-	if (property != POWER_SUPPLY_PROP_ONLINE)
-		return -EINVAL;
 	ret = argon_read_bit(battery, PM8909_USB_INT_RT_STS, PM8909_USB_IN_VALID);
 	if (ret < 0)
 		return ret;
-	value->intval = ret;
-	return 0;
+
+	switch (property) {
+	case POWER_SUPPLY_PROP_ONLINE:
+	case POWER_SUPPLY_PROP_PRESENT:
+		value->intval = ret;
+		return 0;
+	case POWER_SUPPLY_PROP_REAL_TYPE:
+		value->intval = ret ? POWER_SUPPLY_TYPE_USB :
+				      POWER_SUPPLY_TYPE_UNKNOWN;
+		return 0;
+	default:
+		return -EINVAL;
+	}
 }
 
 static const struct power_supply_desc argon_battery_desc = {
@@ -228,7 +252,7 @@ static const struct power_supply_desc argon_battery_desc = {
 };
 
 static const struct power_supply_desc argon_usb_desc = {
-	.name = "argon-usb",
+	.name = "usb",
 	.type = POWER_SUPPLY_TYPE_USB,
 	.properties = argon_usb_properties,
 	.num_properties = ARRAY_SIZE(argon_usb_properties),
@@ -249,7 +273,7 @@ static int argon_battery_probe(struct platform_device *pdev)
 	struct argon_battery *battery;
 	struct device_node *profile;
 	struct qpnp_vadc_result id;
-	int i, irq, ret;
+	int i, irq, usb_online, ret;
 
 	battery = devm_kzalloc(dev, sizeof(*battery), GFP_KERNEL);
 	if (!battery)
@@ -279,6 +303,23 @@ static int argon_battery_probe(struct platform_device *pdev)
 	if (!battery->ocv.rows || !battery->ocv.cols)
 		return -EINVAL;
 
+	battery->extcon = devm_extcon_dev_allocate(dev,
+						   argon_battery_extcon_cables);
+	if (IS_ERR(battery->extcon))
+		return PTR_ERR(battery->extcon);
+	ret = devm_extcon_dev_register(dev, battery->extcon);
+	if (ret)
+		return ret;
+
+	usb_online = argon_read_bit(battery, PM8909_USB_INT_RT_STS,
+				    PM8909_USB_IN_VALID);
+	if (usb_online >= 0) {
+		battery->last_usb_online = usb_online;
+		extcon_set_state_sync(battery->extcon, EXTCON_USB,
+				      usb_online > 0);
+		extcon_set_state_sync(battery->extcon, EXTCON_USB_HOST, false);
+	}
+
 	INIT_DELAYED_WORK(&battery->poll_work, argon_battery_poll_work);
 	platform_set_drvdata(pdev, battery);
 
@@ -300,21 +341,31 @@ static int argon_battery_probe(struct platform_device *pdev)
 						argon_battery_irq,
 						IRQF_ONESHOT,
 						argon_battery_irqs[i], battery);
-		if (ret)
+		if (ret) {
 			dev_warn(dev, "failed to request irq %s (%d): %d\n",
 				 argon_battery_irqs[i], irq, ret);
+			continue;
+		}
+		if (i < 2 && enable_irq_wake(irq) == 0)
+			battery->wake_irqs[battery->wake_irq_count++] = irq;
 	}
 
+	/* Notify msm_otg immediately so it binds extcon and sees initial VBUS. */
+	power_supply_changed(battery->usb_psy);
 	schedule_delayed_work(&battery->poll_work, msecs_to_jiffies(1000));
-	dev_info(dev, "using %s battery profile (%d kOhm)\n",
-		 battery->profile.battery_type, battery->profile.batt_id_kohm);
+	dev_info(dev, "using %s battery profile (%d kOhm), usb_online=%d\n",
+		 battery->profile.battery_type, battery->profile.batt_id_kohm,
+		 usb_online);
 	return 0;
 }
 
 static int argon_battery_remove(struct platform_device *pdev)
 {
 	struct argon_battery *battery = platform_get_drvdata(pdev);
+	int i;
 
+	for (i = 0; i < battery->wake_irq_count; i++)
+		disable_irq_wake(battery->wake_irqs[i]);
 	cancel_delayed_work_sync(&battery->poll_work);
 	return 0;
 }

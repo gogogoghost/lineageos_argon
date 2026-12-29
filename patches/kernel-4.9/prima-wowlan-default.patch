@@ -1,0 +1,19 @@
+--- a/drivers/staging/prima/CORE/HDD/src/wlan_hdd_cfg80211.c
++++ b/drivers/staging/prima/CORE/HDD/src/wlan_hdd_cfg80211.c
+@@ -9122,6 +9122,16 @@
+ 
+ #if (LINUX_VERSION_CODE >= KERNEL_VERSION(3,11,0)) || defined(WITH_BACKPORTS)
+     wiphy->wowlan = &wowlan_support_cfg80211_init;
++#ifdef CONFIG_PM
++    /*
++     * Default to WoWLAN 'any' so Linux 4.9 wiphy_suspend() does not call
++     * cfg80211_leave_all() and disconnect Wi-Fi (which drops Prima out of
++     * BMPS and causes __hddDevSuspendHdlr to abort system suspend).
++     */
++    wiphy->wowlan_config = kzalloc(sizeof(*wiphy->wowlan_config), GFP_KERNEL);
++    if (wiphy->wowlan_config)
++        wiphy->wowlan_config->any = true;
++#endif
+ #else
+     wiphy->wowlan.flags = WIPHY_WOWLAN_ANY |
+                           WIPHY_WOWLAN_MAGIC_PKT;
