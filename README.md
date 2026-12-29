@@ -22,8 +22,8 @@
   - 240×320 `gc9305` SPI 显示 + `OrangeOS` 呼吸开机动画；Adreno 304 直接渲染 + `debug.hwui.{use_buffer_age,use_partial_updates}=false` 消除局部黑屏与黑闪；
   - `prima` Wi-Fi (`wlan.ko`)、蓝牙 (`bt_smd`)、电池驱动 (`argon-battery`)、背光/手电筒/震动、`gpio-keys.kl`（`key 116 ENDCALL` + `end_button_behavior=3`）；
   - 相机预览与实拍（`KeypadCamera` `1600×1200` 实拍验证）、Modem PIL (`subsys2 ONLINE RELATED`) + `rmt_storage`、QDSP6v2 APRv3、ASoC 声卡 + 音频播放/录音（`tinyplay`/`tinycap`）、Venus H.264/VP8 720p 硬解（24/24 帧）、`memtrack` HIDL、`KeyChain`；
-  - 全套 12 个 `android_dumb_apps` 功能机应用固化入 `/system`：`KeypadSettings` / `KeypadInstaller` / `KeypadSystemUI` 为 `platform` 签名特权应用（`Settings` 零原生 AOSP 跳转，含独立 `AppDetailsActivity` 与实时权限开关；保留 `com.android.packageinstaller` 处理运行时权限弹窗）。
-- **待收尾**：按键背光 `leds@c000`（SPMI 仲裁器限制）、`core_tiny.mk` 中 CJK 字体缺失导致语言页 `zh-CN`/`zh-TW`/`ja-JP` 显示方块、开机 logo 后偶发花屏、Android 系统提示音与耳机/听筒路由、RIL/蜂窝网络（`ro.radio.noril yes`）。详见 [docs/STATUS_AND_TODO.md](docs/STATUS_AND_TODO.md)。
+  - **100% 移除原生 AOSP 界面应用**：已彻底移除原生 `SystemUI`、`TrebuchetGo`、`Settings`、`Camera2`、`PackageInstaller`，全部由 `android_dumb_apps` 12 个模块替代（含 `KeypadSettings` 内的 `directBootAware` `FallbackHome`、连点 7 次版本号解锁开发者选项、电池/存储/飞行模式/字体/铃声、`AppDetailsActivity` 清除缓存与数据，以及 `KeypadInstaller` 内的 OrangeOS 运行时权限弹窗 `GrantPermissionsActivity`）；同时内置 `NotoSansCJK-Regular.ttc` 完整支持中日韩字体渲染。
+- **待收尾**：按键背光 `leds@c000`（SPMI 仲裁器限制）、开机 logo 后偶发花屏、Android 系统提示音与耳机/听筒路由、RIL/蜂窝网络（`ro.radio.noril yes`）。详见 [docs/STATUS_AND_TODO.md](docs/STATUS_AND_TODO.md)。
 
 ## 键盘应用
 

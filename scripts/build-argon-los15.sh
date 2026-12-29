@@ -77,7 +77,9 @@ if [[ ${ARGON_KEYPAD_APPS:-1} != 0 ]]; then
     if [[ ${ARGON_KEYPAD_SKIP_BUILD:-0} != 1 ]]; then
         "$dumb_apps/scripts/build-apks.sh" --framework "$framework" --out "$ANDROID_DUMB_APPS_APK_DIR"
     fi
-    rm -rf -- "$staging/priv-app/SystemUI" "$staging/priv-app/TrebuchetGo" "$staging/app/KeypadSettings"
+    rm -rf -- "$staging/priv-app/SystemUI" "$staging/priv-app/TrebuchetGo" \
+        "$staging/priv-app/Settings" "$staging/priv-app/PackageInstaller" \
+        "$staging/priv-app/Camera2" "$staging/app/KeypadSettings"
 else
     rm -rf -- "$staging/priv-app/KeypadSystemUI" "$staging/app/KeypadLauncher" \
         "$staging/app/KeypadSettings" "$staging/app/KeypadPhone" "$staging/app/KeypadContacts" \

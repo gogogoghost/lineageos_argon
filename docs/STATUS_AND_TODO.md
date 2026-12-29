@@ -19,40 +19,34 @@
 | 音频 HAL + 播放/录音 | 已验证 | `tinyplay` 440 Hz 出声；`tinycap` 采到真实信号（`rms=115.6`） |
 | Venus 硬件视频解码 | 已验证 | 720p H.264 / VP8 均成功解码 **24/24 帧及 EOS** |
 | KeyChain / 证书服务 | 已验证 | `com.android.keychain/.KeyChainService` 启动正常，`DevicePolicyManager` 零报错 |
-| 功能机应用套件 (`android_dumb_apps`) | 已验证正式版 | 全部 12 个模块固化入 `/system`；`KeypadSettings`、`KeypadInstaller`、`KeypadSystemUI` 为 `platform` 签名特权应用；`Settings` **零 AOSP 原生跳转**，含独立 `AppDetailsActivity` 与实时权限开关 |
+| 功能机应用套件 (`android_dumb_apps`) | 已完全替代原生 UI | 全部 12 个模块固化入 `/system`，原生 `SystemUI`/`TrebuchetGo`/`Settings`/`Camera2`/`PackageInstaller` 已 **100% 移除**；内置 `NotoSansCJK-Regular.ttc` 中文字体、`FallbackHome`、OrangeOS 运行时权限弹窗、连点 7 次版本号解锁开发者选项 |
 | Memtrack HAL (`memtrack.msm8909` + HIDL) | 已验证 | `dumpsys meminfo` 实时上报 `GL mtrack: 6,156K`、`EGL mtrack: 1,800K` |
 | RIL / 蜂窝网络 | 未开始 | `init.qcom.rc` 当前设置 `ro.radio.noril yes` |
 
-## 2. 最新验证记录（`#77` 内核 + `OrangeOS 0.1` 全特权正式版，已刷入并校验）
+## 2. 最新验证记录（`#77` 内核 + `OrangeOS 0.1` 纯净无原生 UI 正式版，已刷入并校验）
 
 - 已刷入并完成完整 SHA-256 回读校验：
   - `boot.img`（`mmcblk0p26`，`9105408` B）：`6a60ecf5f02a9e1ce2821156ee0975f67a5a11fd92925b1c9b897376cda45c3b`
-  - `system.raw.img`（`mmcblk0p29`，`838860800` B）：`15cecb4174514b2c5286282eddaba57f95da26bb001a0ad90caf20caae030978`
+  - `system.raw.img`（`mmcblk0p29`，`838860800` B）：`e717ae0447876b47385874da96fbcc9eb1d9838cba111bd574a3ed4201678d9f`
 - 本轮主要变更：
-  - `scripts/build-argon-los15.sh`：自动同步 `device/nokia/argon/keylayout/{gpio-keys,matrix_keypad,qpnp_pon}.kl` 与 `overlay/.../dimens.xml`（`28dp`），并清理旧版 `system/app/KeypadSettings` 避免与 `system/priv-app/KeypadSettings` 并存。
-  - `device/nokia/argon/keylayout/gpio-keys.kl`：`key 116 POWER` → `key 116 ENDCALL`，并配合 `settings put system end_button_behavior 3`（`HOME | SLEEP`）对齐塞班/KaiOS 挂机键语义。
-  - `kernel-4.9` / `patches/kernel-4.9/files/arch/arm64/boot/dts/qcom/msm8905-nokia-argon.dts`：提升 `matrix-keypad`（`debounce-delay-ms=35`、`col-scan-delay-us=20`）与 `gpio-keys`（`volume_up`/`end_key` `debounce-interval=35`）防抖参数。
-  - `android_dumb_apps`：
-    - 新增独立 `AppDetailsActivity`（`org.argon.keypad.action.APP_DETAILS`，Launcher 与 Settings 共用），支持 `Open`、`Force stop`、`Uninstall`、`Permissions` 实时 Switch 开关与包信息展示。
-    - `Settings` 全面移除 `Settings.ACTION_*` 跳转，内置 Wi-Fi 隐藏网络、蓝牙实时扫描配对、移动网络信息、日期时间/时区/手动设时、语言切换、`ADB debugging` 开关。
-    - `KeypadSettings` 升级为 `platform` 签名特权模块（`system/priv-app/KeypadSettings`）。
-    - **关键启动修复**：`KeypadInstaller` 固化进 `system/priv-app/` 后，最初因同时匹配 `ACTION_INSTALL_PACKAGE` + `file://` 与 `com.android.packageinstaller` 冲突导致 `PackageManagerService.getRequiredInstallerLPr()` 抛出 `There must be exactly one installer`。修复为 `ACTION_INSTALL_PACKAGE` 仅声明 `content://` scheme（保留 `ACTION_VIEW` 支持 `file://`/`content://` 与 `ACTION_DELETE`/`UNINSTALL_PACKAGE` `priority="100"`），同时保留 `com.android.packageinstaller` 以支持运行时权限弹窗。
+  - **彻底移除原生 AOSP 界面应用**：`argon_go.mk` 与 `build-argon-los15.sh` 在启用 `android_dumb_apps` 时移除原生 `Settings`、`Camera2`、`PackageInstaller`（以及此前的 `SystemUI`、`TrebuchetGo`），仅保留无界面系统服务/Provider；并新增 `NotoSansCJK-Regular.ttc`（18 MB）解决中日韩字体方块问题（整包体积仍从 `369.6 MB` 降至 `342.6 MB`）。
+  - **`KeypadSettings` 日常使用与开发者选项**：
+    - 新增 `directBootAware="true"` 的 `FallbackHome`（`priority="-1000"`），替代原生 `Settings/FallbackHome` 完成 Android 8.1 Direct Boot 阶段切换；
+    - 新增**连点 7 次版本号解锁开发者选项**（倒计时 Toast、`DEVELOPMENT_SETTINGS_ENABLED` 持久化），内含总开关、`ADB 调试`、充电亮屏、3 项动画缩放、点按反馈、指针位置、不保留活动与内存信息；
+    - 新增独立「电池」（电量/省电模式开关/健康/温度/电压）、「存储」（内部/SD 卡/快速进入文件管理）、「连接」飞行模式+蓝牙重命名+独立蓝牙图标、「显示」字体大小调节、「声音」通话音量与铃声/通知/闹钟选择器（带试听）；
+    - `AppDetailsActivity` 新增清除缓存、清除数据与精简中英权限名，并注册全部标准 `android.settings.*` Intent。
+  - **`KeypadInstaller` 运行时权限控制器**：新增 `GrantPermissionsActivity` 接管 `REQUEST_PERMISSIONS`，恢复 `ACTION_INSTALL_PACKAGE` 全 scheme（`file://` + `content://`），成为系统唯一的特权安装器与权限控制器。
+  - **`KeypadCamera` / `KeypadFiles` / `KeypadClock`**：相机改为异步打开 + 全相册左右翻看 + 上下数码变焦；文件管理新增复制/移动/粘贴、SD 卡切换与图片左右翻看；时钟新增自定义倒计时分钟数与 `HH:MM:SS` 格式。
 - 实机验证结果：
-  - `sys.boot_completed=1`，内核 `4.9.112-argon #77`，`logcat -b crash` **为空**；
-  - `/system/priv-app/{KeypadSettings,KeypadInstaller,KeypadSystemUI}` 与 `/system/app/{KeypadFiles,KeypadCamera,...}` 路径正确，已清除 `/data/app/` 旧覆盖包；
-  - `KeypadSettings` 的 7 项特权权限（`WRITE_SECURE_SETTINGS`、`SET_TIME_ZONE`、`SET_TIME`、`CHANGE_CONFIGURATION`、`FORCE_STOP_PACKAGES`、`GRANT_RUNTIME_PERMISSIONS`、`REVOKE_RUNTIME_PERMISSIONS`）**全部 `granted=true`**；
-  - `dumpsys input` 确认 `Device 5: gpio-keys` 已加载 `/system/usr/keylayout/gpio-keys.kl`，`end_button_behavior=3`；
-  - `StatusBar` 实测 `240×21`（`28dp`）；
-  - `cmd package resolve-activity` 确认 `APP_DETAILS` → `org.argon.keypad.settings.AppDetailsActivity`，`INSTALL_PACKAGE (content://)` → `org.argon.keypad.installer.MainActivity`，`DELETE` → `org.argon.keypad.installer.MainActivity`；
-  - 实机截图确认 `App details`、`Permissions`（实时 Switch）、`Settings`、`Date and time`、`Language`、`Security`、`Bluetooth devices`（自动触发系统位置权限弹窗且无崩溃）、待机 `Options` 全部渲染清晰正常。
+  - `sys.boot_completed=1`，`pm list packages` 确认 `com.android.settings` / `com.android.packageinstaller` / `com.android.camera2` / `trebuchet` 均为 **0 命中**，`logcat -b crash` 为空；
+  - `cmd package resolve-activity` 确认 `android.settings.SETTINGS` → `KeypadSettings`、`REQUEST_PERMISSIONS` → `KeypadInstaller/GrantPermissionsActivity`、`INSTALL_PACKAGE (file://)` → `KeypadInstaller/MainActivity`、`MANAGE_APP_PERMISSIONS` → `KeypadSettings/AppDetailsActivity`；
+  - 实机端到端验证：撤销 `KeypadCamera` 相机权限后启动自动弹出 OrangeOS 权限请求页，按确认键成功授权（`CAMERA: granted=true`）；`About` 中连点 7 次版本号显示倒计时并解锁 `development_settings_enabled=1`；`Language` 页 `中文 (中国)`、`中文 (台灣)`、`日本語`、`한국어` 全部清晰无方块；`Battery`、`Storage`、`Connections`、`Sound`、`AppDetails`、`Permissions` 全部截图确认渲染正常。
 
 ## 3. 已知问题与后续待办
 
 1. **已知小问题**：
-   - `core_tiny.mk` 未内置 CJK 字体，`Language` 页面中 `zh-CN` / `zh-TW` / `ja-JP` 原生名称显示为方块（`□□`）；可后续精简内置 CJK 字体或在无 CJK 字体时回退英文显示。
    - 按键背光 `qcom,leds@c000` 在 Linux 4.9 下受限于 SPMI 仲裁器拒绝 APPS 写入，仍保持禁用。
-   - `ACTION_VIEW`（`application/vnd.android.package-archive`）在系统默认 chooser 中仍会与 `com.android.packageinstaller` 并列，而 `Files` 等调用 `ACTION_INSTALL_PACKAGE` (`content://`) 会直接进入 `KeypadInstaller`。
-   - `KeypadCamera` 可优化为后台线程打开相机并显示 `Opening…` 提示。
+   - `KeypadInstaller` 移除重复 `MANAGE_APP_PERMISSIONS` filter 后的更新已热装实机并更新 `out/keypad-apks/installer.apk`，下次整包构建 `system.img` 时自动固化。
 2. **硬件收尾**：
    - 验证 Android 系统提示音/媒体播放与耳机/听筒路由（`EAR_S`、`HPHL`/`HPHR`）；
    - 按需排查 `SupplicantStaIfaceHal` 私有命令返回 `FAILURE_UNKNOWN`、`Power` HAL 缺失告警、`LightsService: Light 2` 告警；

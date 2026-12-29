@@ -19,20 +19,20 @@ PRODUCT_SYSTEM_SERVER_JARS += \
     org.lineageos.hardware
 
 # Reference shared feature-phone apps from android_dumb_apps without copying sources.
+# When enabled, OrangeOS replaces SystemUI, TrebuchetGo, Settings, PackageInstaller, and Camera2.
 ifneq ($(strip $(ANDROID_DUMB_APPS_APK_DIR)),)
 include $(ANDROID_DUMB_APPS_DIR)/lineageos/dumb_apps.mk
 else
-PRODUCT_PACKAGES += SystemUI TrebuchetGo
+PRODUCT_PACKAGES += SystemUI TrebuchetGo Settings PackageInstaller Camera2
 endif
 
-# Platform Settings supplies Android configuration and credential activities.
+# Headless platform services/providers and CJK font support.
 PRODUCT_PACKAGES += \
-    Settings \
-    PackageInstaller \
     Provision \
     KeyChain \
     MediaProvider \
     DownloadProvider \
+    NotoSansCJK-Regular.ttc \
     bootanimation \
     LineageSettingsProvider \
     libcompiler_rt \
@@ -46,7 +46,6 @@ PRODUCT_PACKAGES += \
     tinycap \
     android.hardware.camera.provider@2.4-impl \
     android.hardware.camera.provider@2.4-service \
-    Camera2 \
     android.hardware.vibrator@1.0-impl \
     android.hardware.vibrator@1.0-service \
     vibrator.default \
