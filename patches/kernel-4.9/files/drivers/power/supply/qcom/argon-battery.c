@@ -3,6 +3,7 @@
 
 #include <linux/batterydata-lib.h>
 #include <linux/bitops.h>
+#include <linux/interrupt.h>
 #include <linux/module.h>
 #include <linux/of_batterydata.h>
 #include <linux/platform_device.h>
@@ -10,6 +11,7 @@
 #include <linux/qpnp/qpnp-adc.h>
 #include <linux/regmap.h>
 #include <linux/slab.h>
+#include <linux/workqueue.h>
 
 #define PM8909_CHG_STATUS	0x1009
 #define PM8909_CHG_ON		BIT(0)
@@ -21,11 +23,21 @@
 #define PM8909_USB_INT_RT_STS	0x1310
 #define PM8909_USB_IN_VALID	BIT(1)
 
+#define ARGON_BATT_POLL_MS		30000
+#define ARGON_BATT_IRQ_DEBOUNCE_MS	100
+
 struct argon_battery {
+	struct device *dev;
 	struct qpnp_vadc_chip *vadc;
 	struct regmap *regmap;
+	struct power_supply *batt_psy;
+	struct power_supply *usb_psy;
+	struct delayed_work poll_work;
 	struct bms_battery_data profile;
 	struct pc_temp_ocv_lut ocv;
+	int last_usb_online;
+	int last_chg_on;
+	int last_capacity;
 };
 
 static int argon_read_bit(struct argon_battery *battery, unsigned int reg,
@@ -35,6 +47,70 @@ static int argon_read_bit(struct argon_battery *battery, unsigned int reg,
 	int ret = regmap_read(battery->regmap, reg, &value);
 
 	return ret < 0 ? ret : !!(value & mask);
+}
+
+static int argon_battery_read_capacity(struct argon_battery *battery)
+{
+	struct qpnp_vadc_result sample;
+	int ret, temperature;
+
+	ret = qpnp_vadc_read(battery->vadc, LR_MUX1_BATT_THERM, &sample);
+	if (ret)
+		return ret;
+	temperature = sample.physical;
+	ret = qpnp_vadc_read(battery->vadc, VBAT_SNS, &sample);
+	if (ret)
+		return ret;
+	if (sample.physical < 2500000 || sample.physical > 4800000)
+		return -ENODATA;
+	/* Estimate state of charge from voltage and the stock pack curve. */
+	return interpolate_pc_bms(&battery->ocv, temperature,
+				  (int)sample.physical / 1000);
+}
+
+static void argon_battery_poll_work(struct work_struct *work)
+{
+	struct argon_battery *battery = container_of(work, struct argon_battery,
+						     poll_work.work);
+	int usb_online, chg_on, capacity;
+	bool usb_changed = false;
+	bool batt_changed = false;
+
+	usb_online = argon_read_bit(battery, PM8909_USB_INT_RT_STS,
+				    PM8909_USB_IN_VALID);
+	chg_on = argon_read_bit(battery, PM8909_CHG_STATUS, PM8909_CHG_ON);
+	capacity = argon_battery_read_capacity(battery);
+
+	if (usb_online >= 0 && usb_online != battery->last_usb_online) {
+		battery->last_usb_online = usb_online;
+		usb_changed = true;
+		batt_changed = true;
+	}
+	if (chg_on >= 0 && chg_on != battery->last_chg_on) {
+		battery->last_chg_on = chg_on;
+		batt_changed = true;
+	}
+	if (capacity >= 0 && capacity != battery->last_capacity) {
+		battery->last_capacity = capacity;
+		batt_changed = true;
+	}
+
+	if (usb_changed && battery->usb_psy)
+		power_supply_changed(battery->usb_psy);
+	if (batt_changed && battery->batt_psy)
+		power_supply_changed(battery->batt_psy);
+
+	schedule_delayed_work(&battery->poll_work,
+			      msecs_to_jiffies(ARGON_BATT_POLL_MS));
+}
+
+static irqreturn_t argon_battery_irq(int irq, void *data)
+{
+	struct argon_battery *battery = data;
+
+	mod_delayed_work(system_wq, &battery->poll_work,
+			 msecs_to_jiffies(ARGON_BATT_IRQ_DEBOUNCE_MS));
+	return IRQ_HANDLED;
 }
 
 static enum power_supply_property argon_battery_properties[] = {
@@ -55,7 +131,7 @@ static int argon_battery_get(struct power_supply *supply,
 	struct argon_battery *battery = power_supply_get_drvdata(supply);
 	struct qpnp_vadc_result sample;
 	unsigned int health;
-	int ret, temperature;
+	int ret;
 
 	switch (property) {
 	case POWER_SUPPLY_PROP_STATUS:
@@ -69,8 +145,13 @@ static int argon_battery_get(struct power_supply *supply,
 		ret = argon_read_bit(battery, PM8909_CHG_STATUS, PM8909_CHG_ON);
 		if (ret < 0)
 			return ret;
-		value->intval = ret ? POWER_SUPPLY_STATUS_CHARGING :
-				      POWER_SUPPLY_STATUS_NOT_CHARGING;
+		if (ret) {
+			value->intval = POWER_SUPPLY_STATUS_CHARGING;
+			return 0;
+		}
+		ret = argon_battery_read_capacity(battery);
+		value->intval = (ret >= 100) ? POWER_SUPPLY_STATUS_FULL :
+					       POWER_SUPPLY_STATUS_NOT_CHARGING;
 		return 0;
 	case POWER_SUPPLY_PROP_HEALTH:
 		ret = regmap_read(battery->regmap, PM8909_BATT_TEMP_STATUS,
@@ -103,18 +184,7 @@ static int argon_battery_get(struct power_supply *supply,
 		value->intval = sample.physical;
 		return 0;
 	case POWER_SUPPLY_PROP_CAPACITY:
-		ret = qpnp_vadc_read(battery->vadc, LR_MUX1_BATT_THERM, &sample);
-		if (ret)
-			return ret;
-		temperature = sample.physical;
-		ret = qpnp_vadc_read(battery->vadc, VBAT_SNS, &sample);
-		if (ret)
-			return ret;
-		if (sample.physical < 2500000 || sample.physical > 4800000)
-			return -ENODATA;
-		/* Estimate state of charge from voltage and the stock pack curve. */
-		ret = interpolate_pc_bms(&battery->ocv, temperature,
-					 (int)sample.physical / 1000);
+		ret = argon_battery_read_capacity(battery);
 		break;
 	case POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN:
 		ret = battery->profile.fcc * 1000;
@@ -165,19 +235,29 @@ static const struct power_supply_desc argon_usb_desc = {
 	.get_property = argon_usb_get,
 };
 
+static const char *const argon_battery_irqs[] = {
+	"usbin-valid",
+	"chg-gone",
+	"fast-chg-on",
+	"chg-done",
+};
+
 static int argon_battery_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
 	struct power_supply_config config = {};
 	struct argon_battery *battery;
 	struct device_node *profile;
-	struct power_supply *supply;
 	struct qpnp_vadc_result id;
-	int ret;
+	int i, irq, ret;
 
 	battery = devm_kzalloc(dev, sizeof(*battery), GFP_KERNEL);
 	if (!battery)
 		return -ENOMEM;
+	battery->dev = dev;
+	battery->last_usb_online = -1;
+	battery->last_chg_on = -1;
+	battery->last_capacity = -1;
 	battery->regmap = dev_get_regmap(dev->parent, NULL);
 	if (!battery->regmap)
 		return -EPROBE_DEFER;
@@ -199,15 +279,43 @@ static int argon_battery_probe(struct platform_device *pdev)
 	if (!battery->ocv.rows || !battery->ocv.cols)
 		return -EINVAL;
 
+	INIT_DELAYED_WORK(&battery->poll_work, argon_battery_poll_work);
+	platform_set_drvdata(pdev, battery);
+
 	config.drv_data = battery;
-	supply = devm_power_supply_register(dev, &argon_battery_desc, &config);
-	if (IS_ERR(supply))
-		return PTR_ERR(supply);
-	supply = devm_power_supply_register(dev, &argon_usb_desc, &config);
-	if (IS_ERR(supply))
-		return PTR_ERR(supply);
+	battery->batt_psy = devm_power_supply_register(dev, &argon_battery_desc,
+						       &config);
+	if (IS_ERR(battery->batt_psy))
+		return PTR_ERR(battery->batt_psy);
+	battery->usb_psy = devm_power_supply_register(dev, &argon_usb_desc,
+						      &config);
+	if (IS_ERR(battery->usb_psy))
+		return PTR_ERR(battery->usb_psy);
+
+	for (i = 0; i < ARRAY_SIZE(argon_battery_irqs); i++) {
+		irq = platform_get_irq_byname(pdev, argon_battery_irqs[i]);
+		if (irq < 0)
+			continue;
+		ret = devm_request_threaded_irq(dev, irq, NULL,
+						argon_battery_irq,
+						IRQF_ONESHOT,
+						argon_battery_irqs[i], battery);
+		if (ret)
+			dev_warn(dev, "failed to request irq %s (%d): %d\n",
+				 argon_battery_irqs[i], irq, ret);
+	}
+
+	schedule_delayed_work(&battery->poll_work, msecs_to_jiffies(1000));
 	dev_info(dev, "using %s battery profile (%d kOhm)\n",
 		 battery->profile.battery_type, battery->profile.batt_id_kohm);
+	return 0;
+}
+
+static int argon_battery_remove(struct platform_device *pdev)
+{
+	struct argon_battery *battery = platform_get_drvdata(pdev);
+
+	cancel_delayed_work_sync(&battery->poll_work);
 	return 0;
 }
 
@@ -219,6 +327,7 @@ MODULE_DEVICE_TABLE(of, argon_battery_of_match);
 
 static struct platform_driver argon_battery_driver = {
 	.probe = argon_battery_probe,
+	.remove = argon_battery_remove,
 	.driver = {
 		.name = "argon-battery",
 		.of_match_table = argon_battery_of_match,

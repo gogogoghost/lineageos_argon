@@ -53,8 +53,8 @@
 
 ## 3. 已知问题与后续待办
 
-1. **最新内核验证（`#79`）**：
-   - `boot.img`（`mmcblk0p26`，`9105408` B）：`2a8ec7f7a11d16df8f23629e909dcc75fa6c6d6376bf27cbb8533b40460dccfe`（含 `#78` 相机 3A 统计事件修复与 `#79` 按键背光 `qcom,leds@c000` / `spmi-pmic-arb` v2 修复）。
+1. **最新内核验证（`#80`）**：
+   - `boot.img`（`mmcblk0p26`，`9105408` B）：`974d1e8bcf9df93d740148cfb1df0d51f3a270bda67f65f678d215a72bea9e13`（含 `#78` 相机 3A 统计事件修复、`#79` 按键背光 `qcom,leds@c000` / `spmi-pmic-arb` v2 修复，以及 `#80` `argon-battery` PM8909 充电插拔中断与 30s 电量轮询 `power_supply_changed()` 实时上报）。
 2. **硬件收尾**：
    - 验证 Android 系统提示音/媒体播放与耳机/听筒路由（`EAR_S`、`HPHL`/`HPHR`）；
    - 按需排查 `SupplicantStaIfaceHal` 私有命令返回 `FAILURE_UNKNOWN`、`Power` HAL 缺失告警；
