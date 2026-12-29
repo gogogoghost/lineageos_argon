@@ -35,6 +35,10 @@ install -D -m 0644 "$root/device/nokia/argon/overlay/frameworks/base/core/res/re
     "$android/device/nokia/argon/overlay/frameworks/base/core/res/res/values/config.xml"
 install -D -m 0644 "$root/device/nokia/argon/overlay/frameworks/base/core/res/res/values/dimens.xml" \
     "$android/device/nokia/argon/overlay/frameworks/base/core/res/res/values/dimens.xml"
+for f in gpio-keys.kl matrix_keypad.kl qpnp_pon.kl; do
+    install -D -m 0644 "$root/device/nokia/argon/keylayout/$f" \
+        "$android/device/nokia/argon/keylayout/$f"
+done
 install -D -m 0644 "$root/device/nokia/argon/keypad/Android.mk" "$android/device/nokia/argon/keypad/Android.mk"
 rm -f -- "$android/device/nokia/argon/keypad/default-permissions-contacts.xml"
 for f in Android.mk memtrack_msm.c memtrack_msm.h kgsl.c; do
@@ -73,7 +77,7 @@ if [[ ${ARGON_KEYPAD_APPS:-1} != 0 ]]; then
     if [[ ${ARGON_KEYPAD_SKIP_BUILD:-0} != 1 ]]; then
         "$dumb_apps/scripts/build-apks.sh" --framework "$framework" --out "$ANDROID_DUMB_APPS_APK_DIR"
     fi
-    rm -rf -- "$staging/priv-app/SystemUI" "$staging/priv-app/TrebuchetGo"
+    rm -rf -- "$staging/priv-app/SystemUI" "$staging/priv-app/TrebuchetGo" "$staging/app/KeypadSettings"
 else
     rm -rf -- "$staging/priv-app/KeypadSystemUI" "$staging/app/KeypadLauncher" \
         "$staging/app/KeypadSettings" "$staging/app/KeypadPhone" "$staging/app/KeypadContacts" \
