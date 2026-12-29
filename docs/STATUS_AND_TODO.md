@@ -27,16 +27,16 @@
 
 - 已刷入并完成完整 SHA-256 回读校验（零 `/data/app/` 覆盖，全量固化）：
   - `boot.img`（`mmcblk0p26`，`9105408` B）：`451a6d253bcad291f271010f18a51fd00f684bf4dadf439f7784869982fb5547`
-  - `system.raw.img`（`mmcblk0p29`，`838860800` B）：`965ca401bbe3bc8a99b5e5de67ada6cdf69ea057f0e14322178da13de4c9f677`
+  - `system.raw.img`（`mmcblk0p29`，`838860800` B）：`e96066185f3e1acdc80641d9c10058b99230c4dda8edefd9b90129ef82d5583b`
 - 本轮主要变更（多语言 T9 输入法 + 系统 UI 深度适配）：
-  - **新增 `:ime` / `KeypadIME`（`org.argon.keypad.ime`）**：零 SQLite、自研 `O(log N)` 二进制词典引擎（`ime/scripts/build_dicts.py` 生成，总 APK 仅 `1.1 MB`，实机常驻内存约 `14.2 MB` PSS）：
+  - **新增 `:ime` / `KeypadIME`（`cc.jaxy.oos.ime`）**：零 SQLite、自研 `O(log N)` 二进制词典引擎（`ime/scripts/build_dicts.py` 生成，总 APK 仅 `1.1 MB`，实机常驻内存约 `14.2 MB` PSS）：
     - 内置 **7 种语言离线词典**：简体中文拼音（`zh.t9p`，412 音节 + 24,000 现代词组 + T9 简拼，源自 `rime-ice`）、英/法/德/西/俄 5 种 T9 词典（各 12k–15k 词，源自 AOSP LatinIME）、日语假名→汉字词典（`ja.t9j`，5k 词，源自 ICU EDICT），外加 `abc` 多击与 `123` 数字模式及 500 条本地 LRU 词频学习；
     - 深度适配物理按键：`#` 短按切换已启用语言/长按弹出快速模式选择，`1` 智能标点循环，`*` 弹出 3×3 标点/符号/全彩 Emoji 面板（`1–9` 快选、`0` 翻页、`*` 切标签、常用 Emoji 置顶，72 个 Emoji 全部经 Android 8.1 `NotoColorEmoji.ttf` 校验零方块），`BACK` 智能删字/清组合，焦点离开文本框自动隐藏；
-  - **SystemUI & Settings & Common 联动**：`KeypadSystemUI` 状态栏新增实时橙色输入法模式胶囊（由 `org.argon.keypad.action.IME_STATE` 广播驱动）；`KeypadSettings` 将「语言」升级为「语言与输入法」，内置「T9 键盘」独立配置页（启用状态、7 语言独立 Switch、句首自动大写、词频学习、按键震动，并接管 `INPUT_METHOD_SETTINGS`）；`KeypadEditText` 在 `KeypadIME` 激活时自动让渡按键控制并保留原生多击回退；
+  - **SystemUI & Settings & Common 联动**：`KeypadSystemUI` 状态栏新增实时橙色输入法模式胶囊（由 `cc.jaxy.oos.action.IME_STATE` 广播驱动）；`KeypadSettings` 将「语言」升级为「语言与输入法」，内置「T9 键盘」独立配置页（启用状态、7 语言独立 Switch、句首自动大写、词频学习、按键震动，并接管 `INPUT_METHOD_SETTINGS`）；`KeypadEditText` 在 `KeypadIME` 激活时自动让渡按键控制并保留原生多击回退；
   - **内置彩色 Emoji 字体**：`argon_go.mk` 加入 `NotoColorEmoji.ttf`（`7.0 MB`），全系统输入框、短信、联系人及选词面板均可原生渲染彩色 Emoji。
   - **此前已固化能力**：彻底移除原生 `SystemUI`/`TrebuchetGo`/`Settings`/`Camera2`/`PackageInstaller`（13 个自研模块全部固化入 `/system`），内置 `NotoSansCJK-Regular.ttc`、`FallbackHome`、连点 7 次版本号解锁开发者选项、`KeypadInstaller` 接管运行时权限弹窗与全套日常应用打磨。
 - 实机验证结果：
-  - `sys.boot_completed=1`，`/data/app/` 为空（13 个应用全部直接从 `/system` 加载），`ime list -s` 默认启用 `org.argon.keypad.ime/.KeypadImeService`，`logcat -b crash` 为空；
+  - `sys.boot_completed=1`，`/data/app/` 为空（13 个应用全部直接从 `/system` 加载），`ime list -s` 默认启用 `cc.jaxy.oos.ime/.KeypadImeService`，`logcat -b crash` 为空；
   - 实机端到端截图验证：`Settings → T9 keyboard` 开关页正常；中文全拼 `64426` → `你好` 候选与音节胶囊正常且中键上屏后焦点留在当前框；`#` 切换 `en` 同步更新状态栏与底栏徽章；`43556` 联想 `hello` + `1` 智能标点 `.` 正常；`*` 3×3 符号/全彩 Emoji 面板零方块且成功插入 `你好hello.😀`；切焦至非编辑按钮后输入法栏与状态栏徽章自动隐藏。
 
 ## 3. 已知问题与后续待办

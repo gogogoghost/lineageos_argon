@@ -43,9 +43,9 @@ ARGON_KEYPAD_APPS=0 ./scripts/build-argon-los15.sh
   - `KeypadSettings`：无 AOSP 原生跳转的完整设置套件（含 `directBootAware` `FallbackHome`、Wi-Fi 隐藏网络、蓝牙扫描配对/重命名、飞行模式、电池/存储、日期时间/时区/手动设时、「语言与输入法」含多语言 T9 键盘开关、连点 7 次版本号解锁开发者选项、独立 `AppDetailsActivity` 清缓存/清数据与实时权限开关）
   - `KeypadInstaller`：基于 `PackageInstaller.Session` 的功能机安装/卸载器，并内置 `GrantPermissionsActivity` 完全接管系统运行时权限弹窗
 - **`/system/app/`**：`KeypadLauncher`、`KeypadIME`、`KeypadPhone`、`KeypadContacts`、`KeypadMessages`、`KeypadCalendar`、`KeypadClock`、`KeypadCalculator`、`KeypadFiles`、`KeypadCamera`
-  - `KeypadIME`（`org.argon.keypad.ime`）：自研轻量多语言 T9/拼音输入法（`1.1 MB` APK、实测约 `14 MB` PSS），内置中/英/法/德/西/俄/日 7 种离线二进制词典（`ime/scripts/build_dicts.py`）与词频自学习；支持 `#` 短按切语言/长按弹窗选模式、`1` 智能标点、`*` 3×3 标点/符号/彩色 Emoji 面板（配合 `NotoColorEmoji.ttf`）、`BACK` 智能退格，并与状态栏实时同步输入法徽章。
+  - `KeypadIME`（`cc.jaxy.oos.ime`）：自研轻量多语言 T9/拼音输入法（`1.1 MB` APK、实测约 `14 MB` PSS），内置中/英/法/德/西/俄/日 7 种离线二进制词典（`ime/scripts/build_dicts.py`）与词频自学习；支持 `#` 短按切语言/长按弹窗选模式、`1` 智能标点、`*` 3×3 标点/符号/彩色 Emoji 面板（配合 `NotoColorEmoji.ttf`）、`BACK` 智能退格，并与状态栏实时同步输入法徽章。
 
-> 从早期 `testkey` 版本的 `KeypadSettings` 升级到 `platform` 签名版本时，需先清除 `/data/app/org.argon.keypad.*` 与 `/data/app/com.android.systemui-*` 并刷入完整 `system.img`，不能直接 `adb install -r` 覆盖。
+> 从早期 `testkey` 版本的 `KeypadSettings` 升级到 `platform` 签名版本时，需先清除 `/data/app/cc.jaxy.oos.*` 与 `/data/app/com.android.systemui-*` 并刷入完整 `system.img`，不能直接 `adb install -r` 覆盖。
 
 ## UI 设计与操作规范
 
