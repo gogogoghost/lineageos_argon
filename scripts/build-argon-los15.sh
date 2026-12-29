@@ -81,7 +81,8 @@ if [[ ${ARGON_KEYPAD_APPS:-1} != 0 ]]; then
     fi
     rm -rf -- "$staging/priv-app/SystemUI" "$staging/priv-app/TrebuchetGo" \
         "$staging/priv-app/Settings" "$staging/priv-app/PackageInstaller" \
-        "$staging/priv-app/Camera2" "$staging/app/KeypadSettings"
+        "$staging/priv-app/Camera2" "$staging/app/KeypadSettings" \
+        "$staging/etc/default-permissions/default-permissions-contacts.xml"
 else
     rm -rf -- "$staging/priv-app/KeypadSystemUI" "$staging/app/KeypadLauncher" \
         "$staging/app/KeypadSettings" "$staging/app/KeypadPhone" "$staging/app/KeypadContacts" \
