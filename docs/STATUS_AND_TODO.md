@@ -19,29 +19,25 @@
 | 音频 HAL + 播放/录音 | 已验证 | `tinyplay` 440 Hz 出声；`tinycap` 采到真实信号（`rms=115.6`） |
 | Venus 硬件视频解码 | 已验证 | 720p H.264 / VP8 均成功解码 **24/24 帧及 EOS** |
 | KeyChain / 证书服务 | 已验证 | `com.android.keychain/.KeyChainService` 启动正常，`DevicePolicyManager` 零报错 |
-| 功能机应用套件 (`android_dumb_apps`) | 已完全替代原生 UI | 全部 12 个模块固化入 `/system`，原生 `SystemUI`/`TrebuchetGo`/`Settings`/`Camera2`/`PackageInstaller` 已 **100% 移除**；内置 `NotoSansCJK-Regular.ttc` 中文字体、`FallbackHome`、OrangeOS 运行时权限弹窗、连点 7 次版本号解锁开发者选项 |
+| 功能机应用套件 (`android_dumb_apps`) | 已完全替代原生 UI | 全部 13 个模块固化入 `/system`，原生 `SystemUI`/`TrebuchetGo`/`Settings`/`Camera2`/`PackageInstaller` 已 **100% 移除**；内置 `NotoSansCJK-Regular.ttc` 中日韩字体、`NotoColorEmoji.ttf` 彩色 Emoji、自研轻量多语言 T9/拼音输入法 `KeypadIME`、`FallbackHome`、OrangeOS 运行时权限弹窗、连点 7 次版本号解锁开发者选项 |
 | Memtrack HAL (`memtrack.msm8909` + HIDL) | 已验证 | `dumpsys meminfo` 实时上报 `GL mtrack: 6,156K`、`EGL mtrack: 1,800K` |
 | RIL / 蜂窝网络 | 未开始 | `init.qcom.rc` 当前设置 `ro.radio.noril yes` |
 
-## 2. 最新验证记录（`#77` 内核 + `OrangeOS 0.1` 纯净无原生 UI 正式版，已刷入并校验）
+## 2. 最新验证记录（`#77` 内核 + `OrangeOS 0.1` 纯净正式版 + 多语言 T9 输入法，已刷入并校验）
 
 - 已刷入并完成完整 SHA-256 回读校验（零 `/data/app/` 覆盖，全量固化）：
   - `boot.img`（`mmcblk0p26`，`9105408` B）：`451a6d253bcad291f271010f18a51fd00f684bf4dadf439f7784869982fb5547`
-  - `system.raw.img`（`mmcblk0p29`，`838860800` B）：`a68efd5bfabca191e9e4cce3a32985e40f7949a9624af56e2d7152a3700be8b9`
-- 本轮主要变更：
-  - **彻底移除原生 AOSP 界面应用**：`argon_go.mk` 与 `build-argon-los15.sh` 在启用 `android_dumb_apps` 时移除原生 `Settings`、`Camera2`、`PackageInstaller`（以及此前的 `SystemUI`、`TrebuchetGo`），仅保留无界面系统服务/Provider；并新增 `NotoSansCJK-Regular.ttc`（18 MB）解决中日韩字体方块问题（整包体积仍从 `369.6 MB` 降至 `342.6 MB`）。
-  - **`KeypadSettings` 日常使用与开发者选项**：
-    - 新增 `directBootAware="true"` 的 `FallbackHome`（`priority="-1000"`），替代原生 `Settings/FallbackHome` 完成 Android 8.1 Direct Boot 阶段切换；
-    - 新增**连点 7 次版本号解锁开发者选项**（倒计时 Toast、`DEVELOPMENT_SETTINGS_ENABLED` 持久化），内含总开关、`ADB 调试`、充电亮屏、3 项动画缩放、点按反馈、指针位置、不保留活动与内存信息；
-    - 新增独立「电池」（电量/省电模式开关/健康/温度/电压）、「存储」（内部/SD 卡/快速进入文件管理）、「连接」飞行模式+蓝牙重命名+独立蓝牙图标、「显示」字体大小调节、「声音」通话音量与铃声/通知/闹钟选择器（带试听）；
-    - `AppDetailsActivity` 新增清除缓存、清除数据与精简中英权限名，并注册全部标准 `android.settings.*` Intent。
-  - **`KeypadInstaller` 运行时权限控制器**：新增 `GrantPermissionsActivity` 接管 `REQUEST_PERMISSIONS`，恢复 `ACTION_INSTALL_PACKAGE` 全 scheme（`file://` + `content://`），成为系统唯一的特权安装器与权限控制器。
-  - **`KeypadCamera` / `KeypadFiles` / `KeypadClock` / `KeypadSystemUI` / `KeypadLauncher` / `KeypadPhone` / `KeypadContacts` / `KeypadMessages` / `KeypadCalendar` / `KeypadCalculator`**：相机异步启动 + 数码变焦 + 全相册左右翻看；文件复制/移动/粘贴 + SD 卡切换 + 多图浏览；时钟自定义倒计时 + `HH:MM:SS`；`SystemUI` 新增浮于状态栏之上的快捷控制弹窗（Wi-Fi/蓝牙/手电筒/静音/设置/清通知）；`Launcher` 待机支持手电筒与长按 `#` 切换静音；`Phone` 新增通话记录 + 存号/发短信；`Contacts` 列表快捷拨号/短信/编辑与 `#` 搜索；`Messages` 联系人匹配 + 时间戳 + 删除；`Calendar` 新建日程/跳日期/`*`/`#`/`0` 快捷键；`Calculator` 百分比与 10 条历史记录；`init.qcom.rc` 开放 `/sys/class/leds/flashlight/brightness` `0666` 权限开机自生效。
+  - `system.raw.img`（`mmcblk0p29`，`838860800` B）：`965ca401bbe3bc8a99b5e5de67ada6cdf69ea057f0e14322178da13de4c9f677`
+- 本轮主要变更（多语言 T9 输入法 + 系统 UI 深度适配）：
+  - **新增 `:ime` / `KeypadIME`（`org.argon.keypad.ime`）**：零 SQLite、自研 `O(log N)` 二进制词典引擎（`ime/scripts/build_dicts.py` 生成，总 APK 仅 `1.1 MB`，实机常驻内存约 `14.2 MB` PSS）：
+    - 内置 **7 种语言离线词典**：简体中文拼音（`zh.t9p`，412 音节 + 24,000 现代词组 + T9 简拼，源自 `rime-ice`）、英/法/德/西/俄 5 种 T9 词典（各 12k–15k 词，源自 AOSP LatinIME）、日语假名→汉字词典（`ja.t9j`，5k 词，源自 ICU EDICT），外加 `abc` 多击与 `123` 数字模式及 500 条本地 LRU 词频学习；
+    - 深度适配物理按键：`#` 短按切换已启用语言/长按弹出快速模式选择，`1` 智能标点循环，`*` 弹出 3×3 标点/符号/全彩 Emoji 面板（`1–9` 快选、`0` 翻页、`*` 切标签、常用 Emoji 置顶，72 个 Emoji 全部经 Android 8.1 `NotoColorEmoji.ttf` 校验零方块），`BACK` 智能删字/清组合，焦点离开文本框自动隐藏；
+  - **SystemUI & Settings & Common 联动**：`KeypadSystemUI` 状态栏新增实时橙色输入法模式胶囊（由 `org.argon.keypad.action.IME_STATE` 广播驱动）；`KeypadSettings` 将「语言」升级为「语言与输入法」，内置「T9 键盘」独立配置页（启用状态、7 语言独立 Switch、句首自动大写、词频学习、按键震动，并接管 `INPUT_METHOD_SETTINGS`）；`KeypadEditText` 在 `KeypadIME` 激活时自动让渡按键控制并保留原生多击回退；
+  - **内置彩色 Emoji 字体**：`argon_go.mk` 加入 `NotoColorEmoji.ttf`（`7.0 MB`），全系统输入框、短信、联系人及选词面板均可原生渲染彩色 Emoji。
+  - **此前已固化能力**：彻底移除原生 `SystemUI`/`TrebuchetGo`/`Settings`/`Camera2`/`PackageInstaller`（13 个自研模块全部固化入 `/system`），内置 `NotoSansCJK-Regular.ttc`、`FallbackHome`、连点 7 次版本号解锁开发者选项、`KeypadInstaller` 接管运行时权限弹窗与全套日常应用打磨。
 - 实机验证结果：
-  - `sys.boot_completed=1`，`/data/app/` 为空（12 个应用全部直接从 `/system` 加载），`/sys/class/leds/flashlight/brightness` 开机即为 `-rw-rw-rw-`；
-  - `pm list packages` 确认 `com.android.settings` / `com.android.packageinstaller` / `com.android.camera2` / `trebuchet` 均为 **0 命中**，`logcat -b crash` 为空；
-  - `cmd package resolve-activity` 确认 `android.settings.SETTINGS` → `KeypadSettings`、`REQUEST_PERMISSIONS` → `KeypadInstaller/GrantPermissionsActivity`、`INSTALL_PACKAGE (file://)` → `KeypadInstaller/MainActivity`、`MANAGE_APP_PERMISSIONS` → `KeypadSettings/AppDetailsActivity`；
-  - 实机端到端验证：撤销 `KeypadCamera` 相机权限后启动自动弹出 OrangeOS 权限请求页并成功授权；`About` 中连点 7 次版本号解锁 `development_settings_enabled=1`；`Language` 页中日韩清晰无方块；`SystemUI` 快捷控制与真机后置 LED 手电筒实测开关正常（`1 -> 0`）；全套日常应用全部截图确认渲染正常。
+  - `sys.boot_completed=1`，`/data/app/` 为空（13 个应用全部直接从 `/system` 加载），`ime list -s` 默认启用 `org.argon.keypad.ime/.KeypadImeService`，`logcat -b crash` 为空；
+  - 实机端到端截图验证：`Settings → T9 keyboard` 开关页正常；中文全拼 `64426` → `你好` 候选与音节胶囊正常且中键上屏后焦点留在当前框；`#` 切换 `en` 同步更新状态栏与底栏徽章；`43556` 联想 `hello` + `1` 智能标点 `.` 正常；`*` 3×3 符号/全彩 Emoji 面板零方块且成功插入 `你好hello.😀`；切焦至非编辑按钮后输入法栏与状态栏徽章自动隐藏。
 
 ## 3. 已知问题与后续待办
 
@@ -53,5 +49,5 @@
    - 排查开机 logo 后偶发花屏；
    - 按需评估是否接入 `qmuxd` + `rild`（蜂窝网络）。
 3. **功能机体验后续优化**：
-   - 完善通讯录中文多击/拼音输入、锁屏凭据/SIM 锁回归；
+   - 锁屏凭据/SIM 锁回归与多语言输入法长句连续联想优化；
    - 实机长按/连击验证 `35ms` 键盘防抖与 `ENDCALL` 挂机键手感。

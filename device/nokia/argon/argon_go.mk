@@ -33,6 +33,7 @@ PRODUCT_PACKAGES += \
     MediaProvider \
     DownloadProvider \
     NotoSansCJK-Regular.ttc \
+    NotoColorEmoji.ttf \
     bootanimation \
     LineageSettingsProvider \
     libcompiler_rt \

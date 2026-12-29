@@ -22,7 +22,7 @@
   - 240×320 `gc9305` SPI 显示 + `OrangeOS` 呼吸开机动画；Adreno 304 直接渲染 + `debug.hwui.{use_buffer_age,use_partial_updates}=false` 消除局部黑屏与黑闪；
   - `prima` Wi-Fi (`wlan.ko`)、蓝牙 (`bt_smd`)、电池驱动 (`argon-battery`)、背光/手电筒/震动、`gpio-keys.kl`（`key 116 ENDCALL` + `end_button_behavior=3`）；
   - 相机预览与实拍（`KeypadCamera` `1600×1200` 实拍验证）、Modem PIL (`subsys2 ONLINE RELATED`) + `rmt_storage`、QDSP6v2 APRv3、ASoC 声卡 + 音频播放/录音（`tinyplay`/`tinycap`）、Venus H.264/VP8 720p 硬解（24/24 帧）、`memtrack` HIDL、`KeyChain`；
-  - **100% 移除原生 AOSP 界面应用**：已彻底移除原生 `SystemUI`、`TrebuchetGo`、`Settings`、`Camera2`、`PackageInstaller`，全部由 `android_dumb_apps` 12 个模块替代（含 `KeypadSettings` 内的 `directBootAware` `FallbackHome`、连点 7 次版本号解锁开发者选项、电池/存储/飞行模式/字体/铃声、`AppDetailsActivity` 清除缓存与数据，以及 `KeypadInstaller` 内的 OrangeOS 运行时权限弹窗 `GrantPermissionsActivity`）；同时内置 `NotoSansCJK-Regular.ttc` 完整支持中日韩字体渲染。
+  - **100% 移除原生 AOSP 界面应用 + 自研多语言 T9 输入法**：已彻底移除原生 `SystemUI`、`TrebuchetGo`、`Settings`、`Camera2`、`PackageInstaller`，全部由 `android_dumb_apps` 13 个模块替代（含 `KeypadIME` 中/英/法/德/西/俄/日离线 T9/拼音输入法、状态栏输入法模式同步、3×3 标点/符号/彩色 Emoji 面板、`KeypadSettings` 内的 `directBootAware` `FallbackHome`、连点 7 次版本号解锁开发者选项与 T9 语言管理，以及 `KeypadInstaller` 内的 OrangeOS 运行时权限弹窗 `GrantPermissionsActivity`）；内置 `NotoSansCJK-Regular.ttc` 与 `NotoColorEmoji.ttf` 完整支持中日韩文字与彩色 Emoji 渲染。
 - **待收尾**：按键背光 `leds@c000`（SPMI 仲裁器限制）、开机 logo 后偶发花屏、Android 系统提示音与耳机/听筒路由、RIL/蜂窝网络（`ro.radio.noril yes`）。详见 [docs/STATUS_AND_TODO.md](docs/STATUS_AND_TODO.md)。
 
 ## 键盘应用
