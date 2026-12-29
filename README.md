@@ -20,11 +20,11 @@
 - **已验证并固化（`#77` 内核 + `OrangeOS 0.1` 正式 `system.img`）**：
   - Linux `4.9.112-argon #77`（`msm8952.c` 零警告、`camera_v2` V4L2 caps 修复、禁用空 `qcom,leds@a300`、键盘 `35ms` / `20us` 防抖 DTS）；
   - 240×320 `gc9305` SPI 显示 + `OrangeOS` 呼吸开机动画；Adreno 304 直接渲染 + `debug.hwui.{use_buffer_age,use_partial_updates}=false` 消除局部黑屏与黑闪；
-  - `prima` Wi-Fi (`wlan.ko`)、蓝牙 (`bt_smd`)、电池驱动 (`argon-battery`)、背光/手电筒/震动、`gpio-keys.kl`（`key 116 ENDCALL` + `end_button_behavior=3`）；
+  - `prima` Wi-Fi (`wlan.ko`)、蓝牙 (`bt_smd`)、电池驱动 (`argon-battery`)、屏幕背光 / **按键背光（`qcom,leds@c000`）** / 手电筒 / 震动、`gpio-keys.kl`（`key 116 ENDCALL` 应用内透传 + `BACK` 回退 + 1.2s 长按回桌面）；
   - 相机预览与实拍（`KeypadCamera` `1600×1200` 实拍验证）、Modem PIL (`subsys2 ONLINE RELATED`) + `rmt_storage`、QDSP6v2 APRv3、ASoC 声卡 + 音频播放/录音（`tinyplay`/`tinycap`）、Venus H.264/VP8 720p 硬解（24/24 帧）、`memtrack` HIDL、`KeyChain`；
   - **Linux `4.9.112-argon` OrangeOS Recovery（`mmcblk0p27`）**：基于 LineageOS 15.1 Recovery + Linux `4.9.112-argon #77`（`minui` RGB565 转换 + `FBIOPAN_DISPLAY`、ConfigFS 原生 `uid=0` root ADB 与 sideload、`240×320` 橙色列表界面与物理按键导航）；
   - **100% 移除原生 AOSP 界面应用 + 浏览器 + 多语言 T9 输入法**：已彻底移除原生 `SystemUI`、`TrebuchetGo`、`Settings`、`Camera2`、`PackageInstaller`，全部由 `android_dumb_apps` 14 个模块（统一包名 `cc.jaxy.oos.*`，`systemui` 保留 `com.android.systemui`）替代（含基于单进程 **Chromium WebView `138.0.7204.63`** 的双模式功能机浏览器 `KeypadBrowser`、中/英/法/德/西/俄/日离线 T9/拼音输入法 `KeypadIME`、`KeypadSettings` 内的 `directBootAware` `FallbackHome`、连点 7 次版本号解锁开发者选项与 T9 语言管理，以及 `KeypadInstaller` 内的 OrangeOS 运行时权限弹窗 `GrantPermissionsActivity`）；内置 `NotoSansCJK-Regular.ttc` 与 `NotoColorEmoji.ttf` 完整支持中日韩文字与彩色 Emoji 渲染。
-- **待收尾**：按键背光 `leds@c000`（SPMI 仲裁器限制）、开机 logo 后偶发花屏、Android 系统提示音与耳机/听筒路由、RIL/蜂窝网络（`ro.radio.noril yes`）。详见 [docs/STATUS_AND_TODO.md](docs/STATUS_AND_TODO.md)。
+- **待收尾**：开机 logo 后偶发花屏、Android 系统提示音与耳机/听筒路由、RIL/蜂窝网络（`ro.radio.noril yes`）。详见 [docs/STATUS_AND_TODO.md](docs/STATUS_AND_TODO.md)。
 
 ## 键盘应用
 

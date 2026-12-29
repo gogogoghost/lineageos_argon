@@ -496,14 +496,14 @@
 		qcom,leds@c000 {
 			compatible = "qcom,leds-qpnp";
 			reg = <0xc000 0x100>;
-			/* The SPMI arbiter currently denies APPS writes to this pin. */
-			status = "disabled";
+			status = "okay";
 
-			keypad {
+			qcom,led_gpio_1 {
 				label = "gpio";
 				linux,name = "button-backlight";
 				qcom,max-current = <40>;
 				qcom,id = <8>;
+				linux,default-trigger = "none";
 				qcom,source-sel = <1>;
 				qcom,mode-ctrl = <0x10>;
 				qcom,vin-ctrl = <3>;

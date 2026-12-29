@@ -12,7 +12,7 @@
 | Adreno 304 GPU / EGL / Gralloc | 已验证 | 启用 `GL_RENDER_DIRECT_TO_FRAMEBUFFER_QCOM` 与 `debug.hwui.{use_buffer_age,use_partial_updates}=false`，消除局部黑屏与切屏黑闪 |
 | Wi-Fi (`prima` `wlan.ko`) | 已验证联网 | 已正常连接 AP 并获取 IPv4/IPv6；`SupplicantStaIfaceHal` 部分私有命令返回 `FAILURE_UNKNOWN`（非致命） |
 | Bluetooth (`bt_smd`) | 已集成 | 设备树 `bluetooth/bt_smd.c` 与 HIDL 1.0；功能机设置页内置实时扫描/配对/取消配对（无崩溃） |
-| 电池 / 背光 / 手电筒 / 震动 / 按键 | 已验证 | `gpio-keys.kl` 已映射 `key 116 ENDCALL`（配合 `end_button_behavior=3`）；`matrix-keypad`/`gpio-keys` 防抖 `35ms`；`button-backlight`（`leds@c000`）因 SPMI 仲裁器拒绝 APPS 写入保持禁用 |
+| 电池 / 背光 / 手电筒 / 震动 / 按键 | 已验证 | `gpio-keys.kl` 已映射 `key 116 ENDCALL`（应用内透传+`BACK` 回退+1.2s 长按回桌面）；`matrix-keypad`/`gpio-keys` 防抖 `35ms`；**`button-backlight`（`qcom,leds@c000` / PM8909 GPIO 1）已在 `#79` 修复并验证**（修复 `spmi-pmic-arb` v2 误用 IRQ owner 表拦截写操作，亮屏按键点亮、5s 无操作自动熄灭） |
 | 相机预览与实拍 | 已验证 | `#77` 保留 V4L2 `device_caps` 修复；新增 `KeypadCamera` 实拍 `1600×1200` JPEG 正常 |
 | Modem PIL (`subsys2`) + `rmt_storage` | 已验证 | 开机自动拉起 `rmt_storage`、`modem=ONLINE`、`apr_audio_svc` `OPENED` |
 | QDSP6v2 APRv3 / ASoC 声卡 | 已验证 | `msm8909-skub-snd-card`（`card 0`）、`audio_route` 0 报错 |
@@ -53,11 +53,11 @@
 
 ## 3. 已知问题与后续待办
 
-1. **已知小问题**：
-   - 按键背光 `qcom,leds@c000` 在 Linux 4.9 下受限于 SPMI 仲裁器拒绝 APPS 写入，仍保持禁用。
+1. **最新内核验证（`#79`）**：
+   - `boot.img`（`mmcblk0p26`，`9105408` B）：`2a8ec7f7a11d16df8f23629e909dcc75fa6c6d6376bf27cbb8533b40460dccfe`（含 `#78` 相机 3A 统计事件修复与 `#79` 按键背光 `qcom,leds@c000` / `spmi-pmic-arb` v2 修复）。
 2. **硬件收尾**：
    - 验证 Android 系统提示音/媒体播放与耳机/听筒路由（`EAR_S`、`HPHL`/`HPHR`）；
-   - 按需排查 `SupplicantStaIfaceHal` 私有命令返回 `FAILURE_UNKNOWN`、`Power` HAL 缺失告警、`LightsService: Light 2` 告警；
+   - 按需排查 `SupplicantStaIfaceHal` 私有命令返回 `FAILURE_UNKNOWN`、`Power` HAL 缺失告警；
    - 排查开机 logo 后偶发花屏；
    - 按需评估是否接入 `qmuxd` + `rild`（蜂窝网络）。
 3. **功能机体验后续优化**：

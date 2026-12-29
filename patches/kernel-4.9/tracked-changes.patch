@@ -3048,6 +3048,26 @@ index 08bd78b5..a3b741ad 100644
  
  static ssize_t wcnss_wlan_read(struct file *fp, char __user
  			*buffer, size_t count, loff_t *position)
+diff --git a/drivers/spmi/spmi-pmic-arb.c b/drivers/spmi/spmi-pmic-arb.c
+index b644befa..48fc9d3f 100755
+--- a/drivers/spmi/spmi-pmic-arb.c
++++ b/drivers/spmi/spmi-pmic-arb.c
+@@ -1183,7 +1183,14 @@ static const struct pmic_arb_ver_ops pmic_arb_v1 = {
+ static const struct pmic_arb_ver_ops pmic_arb_v2 = {
+ 	.ver_str		= "v2",
+ 	.ppid_to_apid		= pmic_arb_ppid_to_apid_v2,
+-	.mode			= pmic_arb_mode_v2,
++	/*
++	 * On MSM8909/PM8909 PMIC Arbiter v2 (0x20010000), SPMI_OWNERSHIP_TABLE
++	 * reflects IRQ ownership (e.g. PM8909 GPIO 1 @ 0xc000 reports owner=2)
++	 * while the hardware arbiter allows APPS EE0 writes and enforces real
++	 * write permissions via PMIC_ARB_STATUS_DENIED. Match v1/v3 and stock
++	 * 3.10/3.18 behavior by letting hardware arbitrate write access.
++	 */
++	.mode			= pmic_arb_mode_v1_v3,
+ 	.non_data_cmd		= pmic_arb_non_data_cmd_v2,
+ 	.offset			= pmic_arb_offset_v2,
+ 	.fmt_cmd		= pmic_arb_fmt_cmd_v2,
 diff --git a/drivers/staging/android/lowmemorykiller.c b/drivers/staging/android/lowmemorykiller.c
 index adcb2ea7..2c97f2ec 100644
 --- a/drivers/staging/android/lowmemorykiller.c
