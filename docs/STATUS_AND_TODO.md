@@ -25,9 +25,9 @@
 
 ## 2. 最新验证记录（`#77` 内核 + `OrangeOS 0.1` 纯净无原生 UI 正式版，已刷入并校验）
 
-- 已刷入并完成完整 SHA-256 回读校验：
-  - `boot.img`（`mmcblk0p26`，`9105408` B）：`6a60ecf5f02a9e1ce2821156ee0975f67a5a11fd92925b1c9b897376cda45c3b`
-  - `system.raw.img`（`mmcblk0p29`，`838860800` B）：`e717ae0447876b47385874da96fbcc9eb1d9838cba111bd574a3ed4201678d9f`
+- 已刷入并完成完整 SHA-256 回读校验（零 `/data/app/` 覆盖，全量固化）：
+  - `boot.img`（`mmcblk0p26`，`9105408` B）：`451a6d253bcad291f271010f18a51fd00f684bf4dadf439f7784869982fb5547`
+  - `system.raw.img`（`mmcblk0p29`，`838860800` B）：`a68efd5bfabca191e9e4cce3a32985e40f7949a9624af56e2d7152a3700be8b9`
 - 本轮主要变更：
   - **彻底移除原生 AOSP 界面应用**：`argon_go.mk` 与 `build-argon-los15.sh` 在启用 `android_dumb_apps` 时移除原生 `Settings`、`Camera2`、`PackageInstaller`（以及此前的 `SystemUI`、`TrebuchetGo`），仅保留无界面系统服务/Provider；并新增 `NotoSansCJK-Regular.ttc`（18 MB）解决中日韩字体方块问题（整包体积仍从 `369.6 MB` 降至 `342.6 MB`）。
   - **`KeypadSettings` 日常使用与开发者选项**：
@@ -36,17 +36,17 @@
     - 新增独立「电池」（电量/省电模式开关/健康/温度/电压）、「存储」（内部/SD 卡/快速进入文件管理）、「连接」飞行模式+蓝牙重命名+独立蓝牙图标、「显示」字体大小调节、「声音」通话音量与铃声/通知/闹钟选择器（带试听）；
     - `AppDetailsActivity` 新增清除缓存、清除数据与精简中英权限名，并注册全部标准 `android.settings.*` Intent。
   - **`KeypadInstaller` 运行时权限控制器**：新增 `GrantPermissionsActivity` 接管 `REQUEST_PERMISSIONS`，恢复 `ACTION_INSTALL_PACKAGE` 全 scheme（`file://` + `content://`），成为系统唯一的特权安装器与权限控制器。
-  - **`KeypadCamera` / `KeypadFiles` / `KeypadClock`**：相机改为异步打开 + 全相册左右翻看 + 上下数码变焦；文件管理新增复制/移动/粘贴、SD 卡切换与图片左右翻看；时钟新增自定义倒计时分钟数与 `HH:MM:SS` 格式。
+  - **`KeypadCamera` / `KeypadFiles` / `KeypadClock` / `KeypadSystemUI` / `KeypadLauncher` / `KeypadPhone` / `KeypadContacts` / `KeypadMessages` / `KeypadCalendar` / `KeypadCalculator`**：相机异步启动 + 数码变焦 + 全相册左右翻看；文件复制/移动/粘贴 + SD 卡切换 + 多图浏览；时钟自定义倒计时 + `HH:MM:SS`；`SystemUI` 新增浮于状态栏之上的快捷控制弹窗（Wi-Fi/蓝牙/手电筒/静音/设置/清通知）；`Launcher` 待机支持手电筒与长按 `#` 切换静音；`Phone` 新增通话记录 + 存号/发短信；`Contacts` 列表快捷拨号/短信/编辑与 `#` 搜索；`Messages` 联系人匹配 + 时间戳 + 删除；`Calendar` 新建日程/跳日期/`*`/`#`/`0` 快捷键；`Calculator` 百分比与 10 条历史记录；`init.qcom.rc` 开放 `/sys/class/leds/flashlight/brightness` `0666` 权限开机自生效。
 - 实机验证结果：
-  - `sys.boot_completed=1`，`pm list packages` 确认 `com.android.settings` / `com.android.packageinstaller` / `com.android.camera2` / `trebuchet` 均为 **0 命中**，`logcat -b crash` 为空；
+  - `sys.boot_completed=1`，`/data/app/` 为空（12 个应用全部直接从 `/system` 加载），`/sys/class/leds/flashlight/brightness` 开机即为 `-rw-rw-rw-`；
+  - `pm list packages` 确认 `com.android.settings` / `com.android.packageinstaller` / `com.android.camera2` / `trebuchet` 均为 **0 命中**，`logcat -b crash` 为空；
   - `cmd package resolve-activity` 确认 `android.settings.SETTINGS` → `KeypadSettings`、`REQUEST_PERMISSIONS` → `KeypadInstaller/GrantPermissionsActivity`、`INSTALL_PACKAGE (file://)` → `KeypadInstaller/MainActivity`、`MANAGE_APP_PERMISSIONS` → `KeypadSettings/AppDetailsActivity`；
-  - 实机端到端验证：撤销 `KeypadCamera` 相机权限后启动自动弹出 OrangeOS 权限请求页，按确认键成功授权（`CAMERA: granted=true`）；`About` 中连点 7 次版本号显示倒计时并解锁 `development_settings_enabled=1`；`Language` 页 `中文 (中国)`、`中文 (台灣)`、`日本語`、`한국어` 全部清晰无方块；`Battery`、`Storage`、`Connections`、`Sound`、`AppDetails`、`Permissions` 全部截图确认渲染正常。
+  - 实机端到端验证：撤销 `KeypadCamera` 相机权限后启动自动弹出 OrangeOS 权限请求页并成功授权；`About` 中连点 7 次版本号解锁 `development_settings_enabled=1`；`Language` 页中日韩清晰无方块；`SystemUI` 快捷控制与真机后置 LED 手电筒实测开关正常（`1 -> 0`）；全套日常应用全部截图确认渲染正常。
 
 ## 3. 已知问题与后续待办
 
 1. **已知小问题**：
    - 按键背光 `qcom,leds@c000` 在 Linux 4.9 下受限于 SPMI 仲裁器拒绝 APPS 写入，仍保持禁用。
-   - 最新日常应用打磨（`SystemUI` 快捷控制与真机手电筒、`Launcher` 手电筒/长按 `#` 静音、`Phone` 通话记录与存号发短信、`Contacts` 快捷操作、`Messages` 联系人匹配与删除、`Calendar` 新建日程与跳日期、`Calculator` 百分比与历史记录）及 `init.qcom.rc` 手电筒 `0666` 权限均已热装实机验证，下次整包构建 `boot.img` + `system.img` 时自动固化。
 2. **硬件收尾**：
    - 验证 Android 系统提示音/媒体播放与耳机/听筒路由（`EAR_S`、`HPHL`/`HPHR`）；
    - 按需排查 `SupplicantStaIfaceHal` 私有命令返回 `FAILURE_UNKNOWN`、`Power` HAL 缺失告警、`LightsService: Light 2` 告警；
