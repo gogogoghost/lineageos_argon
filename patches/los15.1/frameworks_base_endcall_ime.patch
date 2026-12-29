@@ -1,0 +1,48 @@
+diff --git a/services/core/java/com/android/server/policy/PhoneWindowManager.java b/services/core/java/com/android/server/policy/PhoneWindowManager.java
+index dcaa30ff..1d8b1ae7 100644
+--- a/services/core/java/com/android/server/policy/PhoneWindowManager.java
++++ b/services/core/java/com/android/server/policy/PhoneWindowManager.java
+@@ -530,6 +531,7 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+     volatile int mPowerKeyPressCounter;
+     volatile int mBackKeyPressCounter;
+     volatile boolean mEndCallKeyHandled;
++    volatile boolean mEndCallPassedToIme;
+     volatile boolean mCameraGestureTriggeredDuringGoingToSleep;
+     volatile boolean mGoingToSleep;
+     volatile boolean mRequestedOrGoingToSleep;
+@@ -6824,13 +6854,22 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+                 break;
+ 
+             case KeyEvent.KEYCODE_ENDCALL: {
+-                result &= ~ACTION_PASS_TO_USER;
+                 if (down) {
+                     TelecomManager telecomManager = getTelecommService();
+                     boolean hungUp = false;
+                     if (telecomManager != null) {
+                         hungUp = telecomManager.endCall();
+                     }
++                    final WindowState imeWin = mWindowManagerFuncs.getInputMethodWindowLw();
++                    if (interactive && !hungUp && imeWin != null && imeWin.isVisibleLw()) {
++                        // On feature phones (Nokia 8110 4G), the red Hangup/Back key doubles as
++                        // Backspace (C key) while an IME text field is active.
++                        mEndCallPassedToIme = true;
++                        mEndCallKeyHandled = true;
++                        break;
++                    }
++                    mEndCallPassedToIme = false;
++                    result &= ~ACTION_PASS_TO_USER;
+                     if (interactive && !hungUp) {
+                         mEndCallKeyHandled = false;
+                         mHandler.postDelayed(mEndCallLongPress,
+@@ -6839,6 +6878,11 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+                         mEndCallKeyHandled = true;
+                     }
+                 } else {
++                    if (mEndCallPassedToIme) {
++                        mEndCallPassedToIme = false;
++                        break;
++                    }
++                    result &= ~ACTION_PASS_TO_USER;
+                     if (!mEndCallKeyHandled) {
+                         mHandler.removeCallbacks(mEndCallLongPress);
+                         if (!canceled) {

@@ -35,6 +35,10 @@ webview_patch="$root/patches/los15.1/external_chromium_webview_extract_jni.patch
 if [[ -f "$webview_patch" ]] && ! git -C "$android/external/chromium-webview/patches" apply --reverse --check "$webview_patch" 2>/dev/null; then
     git -C "$android/external/chromium-webview/patches" apply "$webview_patch"
 fi
+endcall_patch="$root/patches/los15.1/frameworks_base_endcall_ime.patch"
+if [[ -f "$endcall_patch" ]] && ! git -C "$android/frameworks/base" apply --reverse --check "$endcall_patch" 2>/dev/null; then
+    git -C "$android/frameworks/base" apply "$endcall_patch"
+fi
 install -m 0644 "$root/device/nokia/argon/argon_go.mk" "$android/device/nokia/argon/argon_go.mk"
 install -m 0644 "$root/device/nokia/argon/BoardConfig.mk" "$android/device/nokia/argon/BoardConfig.mk"
 install -m 0644 "$root/device/nokia/argon/manifest.xml" "$android/device/nokia/argon/manifest.xml"
