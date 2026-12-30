@@ -175,6 +175,7 @@
 		debounce-delay-ms = <35>;
 		col-scan-delay-us = <20>;
 		gpio-activelow;
+		wakeup-source;
 		row-gpios = <&msm_gpio 97 0>, <&msm_gpio 96 0>,
 			    <&msm_gpio 95 0>, <&msm_gpio 94 0>;
 		col-gpios = <&msm_gpio 52 0>, <&msm_gpio 56 0>,

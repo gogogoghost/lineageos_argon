@@ -1,5 +1,5 @@
 diff --git a/services/core/java/com/android/server/policy/PhoneWindowManager.java b/services/core/java/com/android/server/policy/PhoneWindowManager.java
-index dcaa30ff..1b361cf4 100644
+index dcaa30ff..5ec6952a 100644
 --- a/services/core/java/com/android/server/policy/PhoneWindowManager.java
 +++ b/services/core/java/com/android/server/policy/PhoneWindowManager.java
 @@ -175,6 +175,7 @@ import android.os.Binder;
@@ -116,7 +116,24 @@ index dcaa30ff..1b361cf4 100644
          if ((event.getFlags() & KeyEvent.FLAG_FALLBACK) == 0) {
              final KeyCharacterMap kcm = event.getKeyCharacterMap();
              final int keyCode = event.getKeyCode();
-@@ -6824,37 +6868,32 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -6618,7 +6662,15 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+             // When the screen is off and the key is not injected, determine whether
+             // to wake the device but don't pass the key to the application.
+             result = 0;
+-            if (isWakeKey && (!down || !isWakeKeyWhenScreenOff(keyCode))) {
++            if (mLidState == LID_CLOSED && mLidControlsSleep) {
++                // Physical keypad is covered by the closed slider/flip; only POWER
++                // (handled below) or opening the lid may wake the screen.
++                isWakeKey = false;
++            } else if (down && isPhysicalKeypadWakeKeyWhenScreenOff(keyCode)) {
++                // On feature phones with the lid open (or candybar), any physical key
++                // wakes the screen cleanly without passing that wake press to the app.
++                isWakeKey = true;
++            } else if (isWakeKey && (!down || !isWakeKeyWhenScreenOff(keyCode))) {
+                 isWakeKey = false;
+             }
+             // Cache the wake key on down event so we can also avoid sending the up event to the app
+@@ -6824,37 +6876,32 @@ public class PhoneWindowManager implements WindowManagerPolicy {
                  break;
  
              case KeyEvent.KEYCODE_ENDCALL: {
@@ -136,7 +153,7 @@ index dcaa30ff..1b361cf4 100644
                          mEndCallKeyHandled = true;
 +                        result &= ~ACTION_PASS_TO_USER;
 +                        break;
-+                    }
+                     }
 +                    final WindowState imeWin = mWindowManagerFuncs.getInputMethodWindowLw();
 +                    final boolean imeVisible = imeWin != null && imeWin.isVisibleLw();
 +                    mEndCallKeyHandled = false;
@@ -144,7 +161,7 @@ index dcaa30ff..1b361cf4 100644
 +                        // Use a 1.2s hold threshold to avoid accidental Home escapes while
 +                        // still providing a reliable long-press shortcut to Home.
 +                        mHandler.postDelayed(mEndCallLongPress, 1200L);
-                     }
++                    }
 +                    // Pass ENDCALL to the focused IME / app (KaiOS Back/Delete semantics).
 +                    // Unhandled presses fall back to KEYCODE_BACK in dispatchUnhandledKey().
                  } else {
@@ -171,7 +188,47 @@ index dcaa30ff..1b361cf4 100644
                      }
                  }
                  break;
-@@ -9339,26 +9378,57 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -7091,6 +7138,30 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+         return true;
+     }
+ 
++    private boolean isPhysicalKeypadWakeKeyWhenScreenOff(int keyCode) {
++        switch (keyCode) {
++            case KeyEvent.KEYCODE_POWER:
++            case KeyEvent.KEYCODE_SLEEP:
++            case KeyEvent.KEYCODE_WAKEUP:
++            case KeyEvent.KEYCODE_MUTE:
++            case KeyEvent.KEYCODE_HEADSETHOOK:
++            case KeyEvent.KEYCODE_MEDIA_PLAY:
++            case KeyEvent.KEYCODE_MEDIA_PAUSE:
++            case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
++            case KeyEvent.KEYCODE_MEDIA_STOP:
++            case KeyEvent.KEYCODE_MEDIA_NEXT:
++            case KeyEvent.KEYCODE_MEDIA_PREVIOUS:
++            case KeyEvent.KEYCODE_MEDIA_REWIND:
++            case KeyEvent.KEYCODE_MEDIA_RECORD:
++            case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:
++            case KeyEvent.KEYCODE_MEDIA_AUDIO_TRACK:
++            case KeyEvent.KEYCODE_UNKNOWN:
++                return false;
++            default:
++                return true;
++        }
++    }
++
+     /**
+      * When the screen is off we ignore some keys that might otherwise typically
+      * be considered wake keys.  We filter them out here.
+@@ -8393,7 +8464,7 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+         Intent intent = new Intent(lineageos.content.Intent.ACTION_LID_STATE_CHANGED);
+         intent.putExtra(lineageos.content.Intent.EXTRA_LID_STATE, mLidState);
+         intent.setFlags(Intent.FLAG_RECEIVER_REPLACE_PENDING);
+-        mContext.sendBroadcastAsUser(intent, UserHandle.SYSTEM);
++        mContext.sendStickyBroadcastAsUser(intent, UserHandle.SYSTEM);
+     }
+ 
+     void updateUiMode() {
+@@ -9339,26 +9410,57 @@ public class PhoneWindowManager implements WindowManagerPolicy {
          }
      }
  
