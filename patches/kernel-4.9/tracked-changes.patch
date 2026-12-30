@@ -3159,7 +3159,7 @@ index 9c0d5247..521caae9 100644
  		return xres * bpp;
  }
 diff --git a/drivers/video/fbdev/msm/mdp3_ctrl.c b/drivers/video/fbdev/msm/mdp3_ctrl.c
-index f84ec771..0348102b 100644
+index f84ec771..90d01814 100644
 --- a/drivers/video/fbdev/msm/mdp3_ctrl.c
 +++ b/drivers/video/fbdev/msm/mdp3_ctrl.c
 @@ -1775,6 +1775,26 @@ static void mdp3_ctrl_pan_display(struct msm_fb_data_type *mfd)
@@ -3198,6 +3198,17 @@ index f84ec771..0348102b 100644
  	} else {
  		pr_debug("mdp3_ctrl_pan_display no memory, stop interface");
  		mdp3_clk_enable(1, 0);
+@@ -1817,6 +1839,10 @@ static void mdp3_ctrl_pan_display(struct msm_fb_data_type *mfd)
+ 				panel->event_handler(panel,
+ 					MDSS_EVENT_POST_PANEL_ON, NULL);
+ 		}
++	} else if (mdp3_session->first_commit) {
++		/* Allow one panel scanout (~16 ms) before lighting backlight. */
++		msleep(20);
++		mdp3_session->first_commit = false;
+ 	}
+ 
+ 	mdp3_session->vsync_before_commit = 0;
 diff --git a/drivers/video/fbdev/msm/mdss_dsi_panel.c b/drivers/video/fbdev/msm/mdss_dsi_panel.c
 index 91e4e7f6..aad093fb 100755
 --- a/drivers/video/fbdev/msm/mdss_dsi_panel.c
@@ -3231,7 +3242,7 @@ index a9a878e6..63e7ac41 100644
  
  	return dma_buf_attach(dma_buf, mdss_smmu->dev);
 diff --git a/drivers/video/fbdev/msm/mdss_spi_panel.c b/drivers/video/fbdev/msm/mdss_spi_panel.c
-index 86a1c1c3..994b4ec3 100644
+index 86a1c1c3..0e9692f0 100644
 --- a/drivers/video/fbdev/msm/mdss_spi_panel.c
 +++ b/drivers/video/fbdev/msm/mdss_spi_panel.c
 @@ -58,16 +58,18 @@ static int mdss_spi_panel_reset(struct mdss_panel_data *pdata, int enable)
@@ -3255,7 +3266,27 @@ index 86a1c1c3..994b4ec3 100644
  
  		if (!pinfo->cont_splash_enabled) {
  			for (i = 0; i < pdata->panel_info.rst_seq_len; ++i) {
-@@ -458,6 +460,22 @@ int mdss_spi_panel_kickoff(struct mdss_panel_data *pdata,
+@@ -278,7 +280,9 @@ static int mdss_spi_panel_unblank(struct mdss_panel_data *pdata)
+ 				panel_data);
+ 
+ 	if (!(ctrl_pdata->ctrl_state & CTRL_STATE_PANEL_INIT)) {
++		mutex_lock(&ctrl_pdata->spi_tx_mutex);
+ 		ret = ctrl_pdata->on(pdata);
++		mutex_unlock(&ctrl_pdata->spi_tx_mutex);
+ 		if (ret) {
+ 			pr_err("%s: unable to initialize the panel\n",
+ 							__func__);
+@@ -304,7 +308,9 @@ static int mdss_spi_panel_blank(struct mdss_panel_data *pdata, int power_state)
+ 				panel_data);
+ 
+ 	if (ctrl_pdata->ctrl_state & CTRL_STATE_PANEL_INIT) {
++		mutex_lock(&ctrl_pdata->spi_tx_mutex);
+ 		ret = ctrl_pdata->off(pdata);
++		mutex_unlock(&ctrl_pdata->spi_tx_mutex);
+ 		if (ret) {
+ 			pr_err("%s: Panel OFF failed\n", __func__);
+ 			return ret;
+@@ -458,6 +464,22 @@ int mdss_spi_panel_kickoff(struct mdss_panel_data *pdata,
  	if (rc == 0)
  		pr_err("wait panel TE time out\n");
  
@@ -3277,6 +3308,83 @@ index 86a1c1c3..994b4ec3 100644
 +	}
  	rc = mdss_spi_tx_pixel(tx_buf, ctrl_pdata->byte_pre_frame);
  	mutex_unlock(&ctrl_pdata->spi_tx_mutex);
+ 
+@@ -482,6 +504,30 @@ static int mdss_spi_read_panel_data(struct mdss_panel_data *pdata,
+ 	return rc;
+ }
+ 
++static void mdss_spi_clear_gram(struct spi_panel_data *ctrl)
++{
++	static const u8 cmd_caset = 0x2A, cmd_raset = 0x2B, cmd_ramwr = 0x2C;
++	static const u8 caset[4] = { 0x00, 0x00, 0x00, 0xEF };
++	static const u8 raset[4] = { 0x00, 0x00, 0x01, 0x3F };
++
++	if (!ctrl->tx_buf || !ctrl->byte_pre_frame)
++		return;
++
++	memset(ctrl->tx_buf, 0, ctrl->byte_pre_frame);
++	gpio_direction_output(ctrl->disp_dc_gpio, 0);
++	mdss_spi_tx_command(&cmd_caset);
++	gpio_direction_output(ctrl->disp_dc_gpio, 1);
++	mdss_spi_tx_parameter(caset, sizeof(caset));
++	gpio_direction_output(ctrl->disp_dc_gpio, 0);
++	mdss_spi_tx_command(&cmd_raset);
++	gpio_direction_output(ctrl->disp_dc_gpio, 1);
++	mdss_spi_tx_parameter(raset, sizeof(raset));
++	gpio_direction_output(ctrl->disp_dc_gpio, 0);
++	mdss_spi_tx_command(&cmd_ramwr);
++	gpio_direction_output(ctrl->disp_dc_gpio, 1);
++	mdss_spi_tx_pixel(ctrl->tx_buf, ctrl->byte_pre_frame);
++}
++
+ static int mdss_spi_panel_on(struct mdss_panel_data *pdata)
+ {
+ 	struct spi_panel_data *ctrl = NULL;
+@@ -497,6 +543,16 @@ static int mdss_spi_panel_on(struct mdss_panel_data *pdata)
+ 				panel_data);
+ 
+ 	for (i = 0; i < ctrl->on_cmds.cmd_cnt; i++) {
++		/*
++		 * After a hardware reset (e.g. resuming from deep sleep),
++		 * GC9305 GRAM holds random static noise. Clear GRAM to solid
++		 * black right before DISPON (0x29) so garbage never flashes
++		 * onto the panel glass.
++		 */
++		if (ctrl->on_cmds.cmds[i].command &&
++		    ctrl->on_cmds.cmds[i].command[0] == 0x29)
++			mdss_spi_clear_gram(ctrl);
++
+ 		/* pull down dc gpio indicate this is command */
+ 		gpio_direction_output(ctrl->disp_dc_gpio, 0);
+ 		mdss_spi_tx_command(ctrl->on_cmds.cmds[i].command);
+@@ -1167,11 +1223,25 @@ static void mdss_spi_panel_bklt_pwm(struct spi_panel_data *ctrl, int level)
+ static void mdss_spi_panel_bl_ctrl(struct mdss_panel_data *pdata,
+ 							u32 bl_level)
+ {
+-	if (bl_level) {
++	struct spi_panel_data *ctrl_pdata = container_of(pdata,
++				struct spi_panel_data, panel_data);
++
++	if (bl_level == 0) {
++		mdp3_res->bklt_level = 0;
++		mdp3_res->bklt_update = false;
++		mdss_spi_panel_bl_ctrl_update(pdata, 0);
++	} else if (ctrl_pdata->pwm_enabled) {
++		/*
++		 * Backlight is already on with a valid frame; apply updates
++		 * immediately so brightness ramps do not stall on static UI.
++		 */
+ 		mdp3_res->bklt_level = bl_level;
+-		mdp3_res->bklt_update = true;
+-	} else {
++		mdp3_res->bklt_update = false;
+ 		mdss_spi_panel_bl_ctrl_update(pdata, bl_level);
++	} else {
++		/* Defer turning backlight ON from 0 until after frame kickoff. */
++		mdp3_res->bklt_level = bl_level;
++		mdp3_res->bklt_update = true;
+ 	}
+ }
  
 diff --git a/include/linux/wcnss_wlan.h b/include/linux/wcnss_wlan.h
 index 6fa28abb..91b007c6 100644

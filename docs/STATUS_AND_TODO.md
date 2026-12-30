@@ -53,8 +53,8 @@
 
 ## 3. 已知问题与后续待办
 
-1. **最新内核验证（`#83`）**：
-   - `boot.img`（`mmcblk0p26`，`9105408` B）：`c69267f5ba403b76b7c2514a17bb8afb9faef6c8e43607d888c87f3c269ffca7`、`wlan.ko`：`3d6b4c92981278289057311aee909a19929beb854cfae8fb128baeee038be78a`（含 `#78` 相机 3A 修复、`#79` 按键背光 `qcom,leds@c000`、`#80` 充电中断实时上报、`#82/#83` 深度休眠与续航优化：`schedutil` `800–1094 MHz`、禁用常驻 `argon_logcat`、`argon-battery` `extcon0` 联动 `msm_otg` 拔线进 LPM + `usbin-valid`/`chg-gone` 唤醒中断、`prima` 默认 WoWLAN `any` 防止挂起断网中止休眠）。
+1. **最新内核验证（`#84`）**：
+   - `boot.img`（`mmcblk0p26`，`9105408` B）：`ba65a6028ff0e33e8497e4e7bc8fd983a08d59aef2954ee89d3810229ce5beb4`、`wlan.ko`：`3d6b4c92981278289057311aee909a19929beb854cfae8fb128baeee038be78a`（含 `#78` 相机 3A 修复、`#79` 按键背光 `qcom,leds@c000`、`#80` 充电中断实时上报、`#82/#83` 深度休眠与续航优化、`#84` GC9305 深度休眠唤醒防花屏：发 `0x29` 前先清空 GRAM 为纯黑、首帧后增加 `20ms` 扫描等待、修复背光点亮后渐变亮度在静态锁屏下卡顿问题）。
 2. **硬件收尾**：
    - 验证 Android 系统提示音/媒体播放与耳机/听筒路由（`EAR_S`、`HPHL`/`HPHR`）；
    - 按需排查 `SupplicantStaIfaceHal` 私有命令返回 `FAILURE_UNKNOWN`、`Power` HAL 缺失告警；
