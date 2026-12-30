@@ -1,0 +1,58 @@
+diff --git a/core/res/AndroidManifest.xml b/core/res/AndroidManifest.xml
+index 5025578f..5c6fa531 100644
+--- a/core/res/AndroidManifest.xml
++++ b/core/res/AndroidManifest.xml
+@@ -1835,6 +1835,11 @@
+     <permission android:name="android.permission.MANAGE_USERS"
+         android:protectionLevel="signature|privileged" />
+ 
++    <!-- @hide Allows privileged system packages to spoof their package signature for
++         lightweight GMS push compatibility. Never granted to third-party apps. -->
++    <permission android:name="android.permission.FAKE_PACKAGE_SIGNATURE"
++        android:protectionLevel="signature|privileged" />
++
+     <!-- @hide Allows an application to create, remove users and get the list of
+          users on the device. Applications holding this permission can only create restricted,
+          guest, managed, demo, and ephemeral users. For creating other kind of users,
+diff --git a/services/core/java/com/android/server/pm/PackageManagerService.java b/services/core/java/com/android/server/pm/PackageManagerService.java
+index 743d469a..900b1449 100644
+--- a/services/core/java/com/android/server/pm/PackageManagerService.java
++++ b/services/core/java/com/android/server/pm/PackageManagerService.java
+@@ -3970,8 +3970,9 @@ public class PackageManagerService extends IPackageManager.Stub
+             flags |= MATCH_ANY_USER;
+         }
+ 
+-        PackageInfo packageInfo = PackageParser.generatePackageInfo(p, gids, flags,
+-                ps.firstInstallTime, ps.lastUpdateTime, permissions, state, userId);
++        PackageInfo packageInfo = mayFakeSignature(p, PackageParser.generatePackageInfo(p, gids,
++                flags, ps.firstInstallTime, ps.lastUpdateTime, permissions, state, userId),
++                permissions);
+ 
+         if (packageInfo == null) {
+             return null;
+@@ -3983,6 +3984,25 @@ public class PackageManagerService extends IPackageManager.Stub
+         return packageInfo;
+     }
+ 
++    private PackageInfo mayFakeSignature(PackageParser.Package p, PackageInfo pi,
++            Set<String> permissions) {
++        try {
++            if (pi != null && pi.signatures != null
++                    && p.applicationInfo != null && p.applicationInfo.isPrivilegedApp()
++                    && permissions != null
++                    && permissions.contains("android.permission.FAKE_PACKAGE_SIGNATURE")
++                    && p.mAppMetaData != null) {
++                Object val = p.mAppMetaData.get("fake-signature");
++                if (val instanceof String && !((String) val).isEmpty()) {
++                    pi.signatures = new Signature[] { new Signature((String) val) };
++                }
++            }
++        } catch (Throwable t) {
++            Slog.w(TAG, "Failed to spoof signature for " + p.packageName, t);
++        }
++        return pi;
++    }
++
+     @Override
+     public void checkPackageStartable(String packageName, int userId) {
+         final int callingUid = Binder.getCallingUid();

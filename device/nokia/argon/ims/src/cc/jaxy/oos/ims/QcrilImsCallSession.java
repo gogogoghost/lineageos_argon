@@ -62,7 +62,7 @@ final class QcrilImsCallSession extends ImsCallSessionImplBase {
         mState = ImsCallSession.State.INITIATED;
     }
 
-    private static ImsCallProfile createAudioProfile() {
+    private ImsCallProfile createAudioProfile() {
         ImsCallProfile p = new ImsCallProfile(
                 ImsCallProfile.SERVICE_TYPE_NORMAL, ImsCallProfile.CALL_TYPE_VOICE);
         p.mMediaProfile = new ImsStreamMediaProfile(
@@ -71,17 +71,17 @@ final class QcrilImsCallSession extends ImsCallSessionImplBase {
                 ImsStreamMediaProfile.VIDEO_QUALITY_NONE,
                 ImsStreamMediaProfile.DIRECTION_INVALID);
         p.setCallExtra(ImsCallProfile.EXTRA_CALL_RAT_TYPE,
-                String.valueOf(ServiceState.RIL_RADIO_TECHNOLOGY_LTE));
+                String.valueOf(mController.getRegRadioTech()));
         return p;
     }
 
-    private static ImsCallProfile ensureProfile(ImsCallProfile src) {
+    private ImsCallProfile ensureProfile(ImsCallProfile src) {
         ImsCallProfile p = (src != null) ? src : createAudioProfile();
         if (p.mMediaProfile == null) {
             p.mMediaProfile = createAudioProfile().mMediaProfile;
         }
         p.setCallExtra(ImsCallProfile.EXTRA_CALL_RAT_TYPE,
-                String.valueOf(ServiceState.RIL_RADIO_TECHNOLOGY_LTE));
+                String.valueOf(mController.getRegRadioTech()));
         return p;
     }
 
@@ -191,6 +191,10 @@ final class QcrilImsCallSession extends ImsCallSessionImplBase {
     public void reject(int reason) {
         Log.i(TAG, "MT VoLTE reject: callId=" + mCallId + " reason=" + reason);
         mUserTerminated = true;
+        if (mTerminatedNotified) {
+            forceNotifyTerminated(0, "Already terminated");
+            return;
+        }
         mState = ImsCallSession.State.TERMINATING;
         mController.hangup(this, reason);
     }
@@ -199,6 +203,10 @@ final class QcrilImsCallSession extends ImsCallSessionImplBase {
     public void terminate(int reason) {
         Log.i(TAG, "VoLTE terminate: callId=" + mCallId + " connIndex=" + mConnIndex + " reason=" + reason);
         mUserTerminated = true;
+        if (mTerminatedNotified) {
+            forceNotifyTerminated(0, "Already terminated");
+            return;
+        }
         mState = ImsCallSession.State.TERMINATING;
         mController.hangup(this, reason);
     }
@@ -274,7 +282,11 @@ final class QcrilImsCallSession extends ImsCallSessionImplBase {
     }
 
     void onRingbackTone(boolean playLocalTone) {
-        if (mEstablished || mTerminatedNotified) return;
+        if (mEstablished || mTerminatedNotified
+                || mState == ImsCallSession.State.TERMINATING
+                || mState == ImsCallSession.State.TERMINATED) {
+            return;
+        }
         if (mCallProfile != null && mCallProfile.mMediaProfile != null) {
             mCallProfile.mMediaProfile.mAudioDirection = playLocalTone
                     ? ImsStreamMediaProfile.DIRECTION_INACTIVE
@@ -373,17 +385,36 @@ final class QcrilImsCallSession extends ImsCallSessionImplBase {
         mTerminatedNotified = true;
         mState = ImsCallSession.State.TERMINATED;
         ImsReasonInfo reason = mapDisconnectReason(failCause, extraMsg);
-        Log.i(TAG, "VoLTE call terminated: callId=" + mCallId + " reason=" + reason);
+        Log.i(TAG, "VoLTE call terminated: callId=" + mCallId + " progressing=" + mProgressingSent
+                + " established=" + mEstablished + " reason=" + reason);
         IImsCallSessionListener l = mListener;
         if (l != null) {
             try {
-                if (!mEstablished && !mIsMt && !mUserTerminated && failCause > 0) {
+                // ImsPhoneCallTracker.onCallStartFailed() only handles mPendingMO != null.
+                // Once callSessionProgressing() was sent, mPendingMO is cleared and
+                // callSessionTerminated() MUST be invoked so the call does not wedge.
+                if (!mProgressingSent && !mEstablished && !mIsMt && !mUserTerminated && failCause > 0) {
                     l.callSessionStartFailed(this, reason);
                 } else {
                     l.callSessionTerminated(this, reason);
                 }
             } catch (RemoteException e) {
                 Log.w(TAG, "callSessionTerminated remote err", e);
+            }
+        }
+    }
+
+    void forceNotifyTerminated(int failCause, String extraMsg) {
+        mTerminatedNotified = true;
+        mState = ImsCallSession.State.TERMINATED;
+        ImsReasonInfo reason = mapDisconnectReason(failCause, extraMsg);
+        Log.i(TAG, "VoLTE call force-terminated: callId=" + mCallId + " reason=" + reason);
+        IImsCallSessionListener l = mListener;
+        if (l != null) {
+            try {
+                l.callSessionTerminated(this, reason);
+            } catch (RemoteException e) {
+                Log.w(TAG, "forceNotifyTerminated remote err", e);
             }
         }
     }
@@ -398,7 +429,7 @@ final class QcrilImsCallSession extends ImsCallSessionImplBase {
         mCallProfile.setCallExtraInt(ImsCallProfile.EXTRA_OIR,
                 mapPresentationToOir(info.numberPresentation));
         mCallProfile.setCallExtra(ImsCallProfile.EXTRA_CALL_RAT_TYPE,
-                String.valueOf(ServiceState.RIL_RADIO_TECHNOLOGY_LTE));
+                String.valueOf(mController.getRegRadioTech()));
     }
 
     private ImsReasonInfo mapDisconnectReason(int failCause, String extraMsg) {

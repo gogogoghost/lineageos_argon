@@ -9,6 +9,7 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Message;
 import android.os.RemoteException;
+import android.os.SystemProperties;
 import android.telephony.ServiceState;
 import android.telephony.SubscriptionManager;
 import android.telephony.TelephonyManager;
@@ -71,6 +72,9 @@ final class SlotImsController implements QcrilImsSocket.Listener {
     private int mRegRadioTech = ServiceState.RIL_RADIO_TECHNOLOGY_LTE;
     private boolean mHasSrvStatus;
     private boolean mVolteEnabled;
+    private int mLastBroadcastRegState = -1;
+    private boolean mLastBroadcastVolte;
+    private int mLastBroadcastRat = -1;
     private int mDesiredVolteStatus = -1;
     private int mDesiredImsState = -1;
     private int mRegRefreshAttempts;
@@ -78,15 +82,22 @@ final class SlotImsController implements QcrilImsSocket.Listener {
     private final BroadcastReceiver mDdsReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
+            final String action = intent != null ? intent.getAction() : null;
             mHandler.post(() -> {
                 if (isImsOwnerSlot()) {
+                    if (TelephonyIntents.ACTION_SERVICE_STATE_CHANGED.equals(action)) {
+                        if (mRegState != ImsProto.REG_REGISTERED || !mVolteEnabled) {
+                            queryRegistrationAndServiceStatus();
+                        }
+                        return;
+                    }
                     applyDesiredImsConfig();
                     queryRegistrationAndServiceStatus();
                 } else {
                     mRegState = ImsProto.REG_NOT_REGISTERED;
                     mVolteEnabled = false;
                     mHandler.removeCallbacks(mRegRefreshRunnable);
-                    broadcastRegistrationState();
+                    broadcastRegistrationState(false);
                 }
             });
         }
@@ -202,8 +213,9 @@ final class SlotImsController implements QcrilImsSocket.Listener {
         mThread.start();
         mHandler = new Handler(mThread.getLooper());
         mSocket = new QcrilImsSocket(slotId, mHandler, this);
-        mContext.registerReceiver(mDdsReceiver,
-                new IntentFilter(TelephonyIntents.ACTION_DEFAULT_DATA_SUBSCRIPTION_CHANGED));
+        IntentFilter filter = new IntentFilter(TelephonyIntents.ACTION_DEFAULT_DATA_SUBSCRIPTION_CHANGED);
+        filter.addAction(TelephonyIntents.ACTION_SERVICE_STATE_CHANGED);
+        mContext.registerReceiver(mDdsReceiver, filter);
         mSocket.start();
     }
 
@@ -245,6 +257,10 @@ final class SlotImsController implements QcrilImsSocket.Listener {
         return mRegState == ImsProto.REG_REGISTERED && mVolteEnabled;
     }
 
+    int getRegRadioTech() {
+        return mRegRadioTech > 0 ? mRegRadioTech : ServiceState.RIL_RADIO_TECHNOLOGY_LTE;
+    }
+
     void addRegistrationListener(IImsRegistrationListener listener) {
         if (listener == null) return;
         for (IImsRegistrationListener existing : mRegListeners) {
@@ -274,7 +290,7 @@ final class SlotImsController implements QcrilImsSocket.Listener {
                 ImsStreamMediaProfile.VIDEO_QUALITY_NONE,
                 ImsStreamMediaProfile.DIRECTION_INVALID);
         profile.setCallExtra(ImsCallProfile.EXTRA_CALL_RAT_TYPE,
-                String.valueOf(ServiceState.RIL_RADIO_TECHNOLOGY_LTE));
+                String.valueOf(getRegRadioTech()));
         return profile;
     }
 
@@ -415,6 +431,14 @@ final class SlotImsController implements QcrilImsSocket.Listener {
             byte[] payload = ImsProto.encodeHangup(idx, session.isMultiparty(), failCause);
             mSocket.sendRequest(ImsProto.MSG_ID_HANGUP, payload, (error, resp) -> {
                 Log.i(TAG, "[slot" + mSlotId + "] HANGUP(idx=" + idx + ") resp error=" + error);
+                if (error != ImsProto.E_SUCCESS) {
+                    synchronized (mSessionsByIndex) {
+                        if (mSessionsByIndex.get(idx) == session) {
+                            mSessionsByIndex.remove(idx);
+                        }
+                    }
+                    session.forceNotifyTerminated(0, "Hangup failed err=" + error);
+                }
                 pollCurrentCalls();
             });
         });
@@ -522,7 +546,7 @@ final class SlotImsController implements QcrilImsSocket.Listener {
         mRegState = ImsProto.REG_NOT_REGISTERED;
         mVolteEnabled = false;
         mHasSrvStatus = false;
-        broadcastRegistrationState();
+        broadcastRegistrationState(true);
         terminateAllActiveCalls("IMS socket disconnected");
     }
 
@@ -632,7 +656,7 @@ final class SlotImsController implements QcrilImsSocket.Listener {
             mRegState = ImsProto.REG_NOT_REGISTERED;
             mVolteEnabled = false;
             mHandler.removeCallbacks(mRegRefreshRunnable);
-            broadcastRegistrationState();
+            broadcastRegistrationState(false);
             return;
         }
         if (reg.hasState) {
@@ -652,18 +676,30 @@ final class SlotImsController implements QcrilImsSocket.Listener {
             }
         } else {
             mVolteEnabled = false;
-            if (mRegState == ImsProto.REG_REGISTERING) {
-                if (mRegRefreshAttempts < 12) {
-                    mRegRefreshAttempts++;
-                    mHandler.removeCallbacks(mRegRefreshRunnable);
-                    mHandler.postDelayed(mRegRefreshRunnable, 5000);
-                }
-            } else {
-                mRegRefreshAttempts = 0;
-                mHandler.removeCallbacks(mRegRefreshRunnable);
-            }
+            scheduleRegRefresh();
         }
-        broadcastRegistrationState();
+        broadcastRegistrationState(false);
+    }
+
+    private void scheduleRegRefresh() {
+        if (mRegState == ImsProto.REG_REGISTERING) {
+            if (mRegRefreshAttempts < 36) {
+                long delayMs = (mRegRefreshAttempts < 12) ? 5000L : 15000L;
+                mRegRefreshAttempts++;
+                mHandler.removeCallbacks(mRegRefreshRunnable);
+                mHandler.postDelayed(mRegRefreshRunnable, delayMs);
+            }
+        } else if (mRegState == ImsProto.REG_NOT_REGISTERED) {
+            // Poll gently a few times after deregistration in case modem re-registers silently.
+            if (mRegRefreshAttempts < 6) {
+                mRegRefreshAttempts++;
+                mHandler.removeCallbacks(mRegRefreshRunnable);
+                mHandler.postDelayed(mRegRefreshRunnable, 10000L);
+            }
+        } else {
+            mRegRefreshAttempts = 0;
+            mHandler.removeCallbacks(mRegRefreshRunnable);
+        }
     }
 
     private void applySrvStatusList(List<ImsProto.SrvInfo> list) {
@@ -671,18 +707,20 @@ final class SlotImsController implements QcrilImsSocket.Listener {
         if (!isImsOwnerSlot()) {
             mRegState = ImsProto.REG_NOT_REGISTERED;
             mVolteEnabled = false;
-            broadcastRegistrationState();
+            broadcastRegistrationState(false);
             return;
         }
         boolean foundVoice = false;
         boolean voiceEnabled = false;
+        boolean voiceRegistered = false;
+        int voiceReportedReg = -1;
         for (ImsProto.SrvInfo info : list) {
-            Log.i(TAG, "[slot" + mSlotId + "] SrvInfo valid=" + info.isValid
+            Log.d(TAG, "[slot" + mSlotId + "] SrvInfo valid=" + info.isValid
                     + " callType=" + info.callType + " status=" + info.status
                     + " accTechs=" + info.accTechStatus.size());
             if (!info.isValid) continue;
             for (ImsProto.AccessTechStatus ats : info.accTechStatus) {
-                Log.i(TAG, "[slot" + mSlotId + "]   callType=" + info.callType
+                Log.d(TAG, "[slot" + mSlotId + "]   callType=" + info.callType
                         + " AccessTech mode=" + ats.networkMode
                         + " status=" + ats.status
                         + " reg=" + (ats.registered != null ? ats.registered.state : -1));
@@ -698,11 +736,14 @@ final class SlotImsController implements QcrilImsSocket.Listener {
                             || ats.status == ImsProto.STATUS_PARTIALLY_ENABLED) {
                         voiceEnabled = true;
                     }
-                    if (ats.registered != null && ats.registered.hasState
-                            && ats.registered.state == ImsProto.REG_REGISTERED) {
-                        mRegState = ImsProto.REG_REGISTERED;
-                        if (ats.networkMode > 0) {
-                            mRegRadioTech = ats.networkMode;
+                    if (ats.registered != null && ats.registered.hasState) {
+                        voiceReportedReg = ats.registered.state;
+                        if (ats.registered.state == ImsProto.REG_REGISTERED) {
+                            voiceRegistered = true;
+                            mRegState = ImsProto.REG_REGISTERED;
+                            if (ats.networkMode > 0) {
+                                mRegRadioTech = ats.networkMode;
+                            }
                         }
                     }
                 }
@@ -710,14 +751,61 @@ final class SlotImsController implements QcrilImsSocket.Listener {
         }
         if (foundVoice) {
             mHasSrvStatus = true;
+            if (!voiceRegistered && !voiceEnabled
+                    && (voiceReportedReg == ImsProto.REG_NOT_REGISTERED
+                        || voiceReportedReg == ImsProto.REG_REGISTERING)) {
+                mRegState = voiceReportedReg;
+                scheduleRegRefresh();
+            } else if (voiceRegistered) {
+                mRegRefreshAttempts = 0;
+                mHandler.removeCallbacks(mRegRefreshRunnable);
+            }
             mVolteEnabled = voiceEnabled && (mRegState == ImsProto.REG_REGISTERED);
-            broadcastRegistrationState();
+            Log.i(TAG, "[slot" + mSlotId + "] SRV_STATUS summary: volte=" + mVolteEnabled
+                    + " regState=" + mRegState + " voiceReportedReg=" + voiceReportedReg
+                    + " rat=" + mRegRadioTech);
+            broadcastRegistrationState(false);
         }
     }
 
-    private void broadcastRegistrationState() {
+    private void broadcastRegistrationState(boolean force) {
+        if (!force && mRegState == mLastBroadcastRegState
+                && mVolteEnabled == mLastBroadcastVolte
+                && mRegRadioTech == mLastBroadcastRat) {
+            return;
+        }
+        mLastBroadcastRegState = mRegState;
+        mLastBroadcastVolte = mVolteEnabled;
+        mLastBroadcastRat = mRegRadioTech;
+        publishImsVoiceState();
         for (IImsRegistrationListener l : mRegListeners) {
             replayRegistrationToListener(l);
+        }
+    }
+
+    private void publishImsVoiceState() {
+        String voiceTech = "";
+        if (mRegState == ImsProto.REG_REGISTERED && mVolteEnabled) {
+            if (mRegRadioTech == ServiceState.RIL_RADIO_TECHNOLOGY_IWLAN) {
+                voiceTech = "vowifi";
+            } else {
+                voiceTech = "volte";
+            }
+        }
+        try {
+            SystemProperties.set("gsm.ims.voice." + mSlotId, voiceTech);
+        } catch (Throwable t) {
+            Log.w(TAG, "[slot" + mSlotId + "] Failed to set gsm.ims.voice." + mSlotId, t);
+        }
+        try {
+            Intent intent = new Intent("cc.jaxy.oos.ims.STATE_CHANGED");
+            intent.putExtra("slot", mSlotId);
+            intent.putExtra("voiceTech", voiceTech);
+            intent.putExtra("registered", !voiceTech.isEmpty());
+            intent.putExtra("rat", mRegRadioTech);
+            mContext.sendBroadcast(intent);
+        } catch (Throwable t) {
+            Log.w(TAG, "[slot" + mSlotId + "] Failed to broadcast IMS state", t);
         }
     }
 
@@ -731,10 +819,11 @@ final class SlotImsController implements QcrilImsSocket.Listener {
             disabled[i] = i;
         }
         if (mRegState == ImsProto.REG_REGISTERED && mVolteEnabled) {
-            enabled[ImsConfig.FeatureConstants.FEATURE_TYPE_VOICE_OVER_LTE] =
-                    ImsConfig.FeatureConstants.FEATURE_TYPE_VOICE_OVER_LTE;
-            disabled[ImsConfig.FeatureConstants.FEATURE_TYPE_VOICE_OVER_LTE] =
-                    ImsConfig.FeatureConstants.FEATURE_TYPE_UNKNOWN;
+            int feature = (mRegRadioTech == ServiceState.RIL_RADIO_TECHNOLOGY_IWLAN)
+                    ? ImsConfig.FeatureConstants.FEATURE_TYPE_VOICE_OVER_WIFI
+                    : ImsConfig.FeatureConstants.FEATURE_TYPE_VOICE_OVER_LTE;
+            enabled[feature] = feature;
+            disabled[feature] = ImsConfig.FeatureConstants.FEATURE_TYPE_UNKNOWN;
         }
         try {
             if (mRegState == ImsProto.REG_REGISTERED) {

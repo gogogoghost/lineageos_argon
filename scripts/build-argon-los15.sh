@@ -39,6 +39,10 @@ endcall_patch="$root/patches/los15.1/frameworks_base_endcall_ime.patch"
 if [[ -f "$endcall_patch" ]] && ! git -C "$android/frameworks/base" apply --reverse --check "$endcall_patch" 2>/dev/null; then
     git -C "$android/frameworks/base" apply "$endcall_patch"
 fi
+sigspoof_patch="$root/patches/los15.1/frameworks_base_sigspoof.patch"
+if [[ -f "$sigspoof_patch" ]] && ! git -C "$android/frameworks/base" apply --reverse --check "$sigspoof_patch" 2>/dev/null; then
+    git -C "$android/frameworks/base" apply "$sigspoof_patch"
+fi
 install -m 0644 "$root/device/nokia/argon/argon_go.mk" "$android/device/nokia/argon/argon_go.mk"
 install -m 0644 "$root/device/nokia/argon/BoardConfig.mk" "$android/device/nokia/argon/BoardConfig.mk"
 install -m 0644 "$root/device/nokia/argon/manifest.xml" "$android/device/nokia/argon/manifest.xml"
