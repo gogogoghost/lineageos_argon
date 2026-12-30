@@ -33,12 +33,21 @@ else
 PRODUCT_PACKAGES += SystemUI TrebuchetGo Settings PackageInstaller Camera2
 endif
 
-# Headless platform services/providers and CJK font support.
+# Headless platform services/providers, telephony stack, and CJK font support.
 PRODUCT_PACKAGES += \
     Provision \
     KeyChain \
     MediaProvider \
     DownloadProvider \
+    Telecom \
+    TeleService \
+    TelephonyProvider \
+    MmsService \
+    CarrierConfig \
+    QcrilIms \
+    rild \
+    libril \
+    libxml2 \
     NotoSansCJK-Regular.ttc \
     NotoColorEmoji.ttf \
     webview \
@@ -84,12 +93,35 @@ PRODUCT_COPY_FILES += \
     device/nokia/argon/prebuilt/camera/lib/hw/camera.msm8909.so:$(TARGET_COPY_OUT_VENDOR)/lib/hw/camera.msm8909.so \
     frameworks/native/data/etc/android.hardware.camera.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.camera.xml
 
-# Modem remote storage daemon and QMI dependencies from the Argon factory image.
+# Modem remote storage daemon, QMI/RIL stack, and telephony configs from the Argon factory image.
 ARGON_MODEM_LIBRARIES := libqmi_csi.so libqmi_common_so.so libqmi_encdec.so libsmemlog.so
 PRODUCT_COPY_FILES += $(foreach lib,$(ARGON_MODEM_LIBRARIES), \
     device/nokia/argon/prebuilt/modem/$(lib):$(TARGET_COPY_OUT_VENDOR)/lib/$(lib))
 PRODUCT_COPY_FILES += \
     device/nokia/argon/prebuilt/modem/rmt_storage:$(TARGET_COPY_OUT_VENDOR)/bin/rmt_storage
+
+ARGON_RIL_LIBRARIES := $(wildcard device/nokia/argon/prebuilt/ril/lib/*.so)
+PRODUCT_COPY_FILES += $(foreach lib,$(ARGON_RIL_LIBRARIES), \
+    $(lib):$(TARGET_COPY_OUT_VENDOR)/lib/$(notdir $(lib)))
+ARGON_IMS_LIBRARIES := $(wildcard device/nokia/argon/prebuilt/ims/lib/*.so)
+PRODUCT_COPY_FILES += $(foreach lib,$(ARGON_IMS_LIBRARIES), \
+    $(lib):$(TARGET_COPY_OUT_VENDOR)/lib/$(notdir $(lib)))
+PRODUCT_COPY_FILES += \
+    device/nokia/argon/prebuilt/ims/bin/imsqmidaemon:$(TARGET_COPY_OUT_VENDOR)/bin/imsqmidaemon \
+    device/nokia/argon/prebuilt/ims/bin/imsdatadaemon:$(TARGET_COPY_OUT_VENDOR)/bin/imsdatadaemon \
+    device/nokia/argon/prebuilt/ims/bin/ims_rtp_daemon:$(TARGET_COPY_OUT_VENDOR)/bin/ims_rtp_daemon \
+    device/nokia/argon/prebuilt/ril/bin/irsc_util:$(TARGET_COPY_OUT_VENDOR)/bin/irsc_util \
+    device/nokia/argon/prebuilt/ril/bin/qmuxd:$(TARGET_COPY_OUT_VENDOR)/bin/qmuxd \
+    device/nokia/argon/prebuilt/ril/bin/netmgrd:$(TARGET_COPY_OUT_VENDOR)/bin/netmgrd \
+    device/nokia/argon/prebuilt/ril/bin/qti:$(TARGET_COPY_OUT_VENDOR)/bin/qti \
+    device/nokia/argon/prebuilt/ril/etc/sec_config:system/etc/sec_config \
+    device/nokia/argon/prebuilt/ril/etc/qcril.db:$(TARGET_COPY_OUT_VENDOR)/qcril.db \
+    device/nokia/argon/prebuilt/ril/etc/data/dsi_config.xml:system/etc/data/dsi_config.xml \
+    device/nokia/argon/prebuilt/ril/etc/data/netmgr_config.xml:system/etc/data/netmgr_config.xml \
+    device/nokia/argon/prebuilt/ril/etc/data/qmi_config.xml:system/etc/data/qmi_config.xml \
+    device/nokia/argon/etc/apns-conf.xml:system/etc/apns-conf.xml \
+    frameworks/native/data/etc/android.hardware.telephony.gsm.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.telephony.gsm.xml \
+    frameworks/native/data/etc/android.hardware.telephony.cdma.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.telephony.cdma.xml
 
 # Qualcomm hardware video decoding and the factory OpenMAX plugin.
 ARGON_VIDEO_CODEC_LIBRARIES := libstagefrighthw.so libOmxCore.so libOmxVdec.so libc2dcolorconvert.so
@@ -180,6 +212,27 @@ PRODUCT_DEFAULT_PROPERTY_OVERRIDES += \
     ro.secure=0 \
     ro.debuggable=1 \
     service.adb.root=1 \
+    rild.libpath=/vendor/lib/libril-qc-qmi-1.so \
+    persist.radio.multisim.config=dsds \
+    ro.telephony.default_network=20,20 \
+    telephony.lteOnCdmaDevice=1 \
+    ro.use_data_netmgrd=true \
+    persist.data.mode=concurrent \
+    persist.data.netmgrd.qos.enable=true \
+    persist.radio.apm_sim_not_pwdn=1 \
+    persist.radio.custom_ecc=1 \
+    persist.radio.sib16_support=1 \
+    persist.radio.add_power_save=1 \
+    persist.ims.disabled=0 \
+    persist.dbg.ims_volte_enable=1 \
+    persist.dbg.volte_avail_ovr=1 \
+    persist.radio.VOLTE_ENABLE=1 \
+    persist.radio.VT_ENABLE=0 \
+    persist.audio.fluence.voicecall=true \
+    persist.audio.fluence.voicerec=false \
+    ro.com.android.dataroaming=false \
+    ro.telephony.call_ring.multiple=false \
+    keyguard.no_require_sim=true \
     lineage.service.adb.root=1 \
     persist.sys.usb.config=adb
 
@@ -211,7 +264,28 @@ PRODUCT_PROPERTY_OVERRIDES += \
     ro.adb.secure=0 \
     ro.secure=0 \
     ro.debuggable=1 \
-    service.adb.root=1
+    service.adb.root=1 \
+    rild.libpath=/vendor/lib/libril-qc-qmi-1.so \
+    persist.radio.multisim.config=dsds \
+    ro.telephony.default_network=20,20 \
+    telephony.lteOnCdmaDevice=1 \
+    ro.use_data_netmgrd=true \
+    persist.data.mode=concurrent \
+    persist.data.netmgrd.qos.enable=true \
+    persist.radio.apm_sim_not_pwdn=1 \
+    persist.radio.custom_ecc=1 \
+    persist.radio.sib16_support=1 \
+    persist.radio.add_power_save=1 \
+    persist.ims.disabled=0 \
+    persist.dbg.ims_volte_enable=1 \
+    persist.dbg.volte_avail_ovr=1 \
+    persist.radio.VOLTE_ENABLE=1 \
+    persist.radio.VT_ENABLE=0 \
+    persist.audio.fluence.voicecall=true \
+    persist.audio.fluence.voicerec=false \
+    ro.com.android.dataroaming=false \
+    ro.telephony.call_ring.multiple=false \
+    keyguard.no_require_sim=true
 
 ifneq ($(strip $(ARGON_LOS15_KERNEL_MODULE_DIR)),)
 PRODUCT_PACKAGES += \

@@ -61,4 +61,8 @@ endif
 
 # QCOM MSM8909 ALSA Audio HAL (audio-caf/msm8916)
 BOARD_USES_ALSA_AUDIO := true
+AUDIO_FEATURE_ENABLED_MULTI_VOICE_SESSIONS := true
 $(call project-set-path,qcom-audio,hardware/qcom/audio-caf/msm8916)
+
+# CAF RIL (3-arg RIL_onUnsolicitedResponse ABI matches stock libril-qc-qmi-1.so with dual rild instances)
+TARGET_RIL_VARIANT := caf

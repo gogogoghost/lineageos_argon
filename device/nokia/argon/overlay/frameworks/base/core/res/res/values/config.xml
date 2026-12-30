@@ -5,4 +5,11 @@
     <bool name="config_lidControlsSleep">true</bool>
     <bool name="config_lidControlsScreenLock">true</bool>
     <integer name="config_lidKeyboardAccessibility">1</integer>
+    <bool name="config_voice_capable">true</bool>
+    <bool name="config_sms_capable">true</bool>
+    <bool name="config_device_volte_available">true</bool>
+    <bool name="config_carrier_volte_available">true</bool>
+    <bool name="config_dynamic_bind_ims">true</bool>
+    <string name="config_ims_package" translatable="false">cc.jaxy.oos.ims</string>
+    <string name="default_sms_application" translatable="false">cc.jaxy.oos.messages</string>
 </resources>

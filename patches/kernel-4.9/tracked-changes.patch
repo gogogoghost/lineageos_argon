@@ -60,6 +60,23 @@ index 0b648ec3..febb661d 100644
  		clocks = <&clock_gcc clk_gcc_camss_ispif_ahb_clk>,
  			<&clock_gcc clk_gcc_camss_top_ahb_clk>,
  			<&clock_gcc clk_gcc_camss_csi1_ahb_clk>,
+diff --git a/drivers/char/msm_smd_pkt.c b/drivers/char/msm_smd_pkt.c
+index c93c1dae..4cb20a19 100644
+--- a/drivers/char/msm_smd_pkt.c
++++ b/drivers/char/msm_smd_pkt.c
+@@ -673,12 +673,6 @@ static unsigned int smd_pkt_poll(struct file *file, poll_table *wait)
+ 		D_POLL("%s sets POLLIN for smd_pkt_dev id: %d\n",
+ 			__func__, smd_pkt_devp->i);
+ 	}
+-
+-	if (smd_pkt_devp->sigs_updated) {
+-		mask |= POLLPRI;
+-		D_POLL("%s sets POLLPRI for smd_pkt_dev id: %d\n",
+-			__func__, smd_pkt_devp->i);
+-	}
+ 	mutex_unlock(&smd_pkt_devp->ch_lock);
+ 
+ 	return mask;
 diff --git a/drivers/clk/msm/clock-gcc-8909.c b/drivers/clk/msm/clock-gcc-8909.c
 index 54d8d56f..3dbd9d72 100644
 --- a/drivers/clk/msm/clock-gcc-8909.c

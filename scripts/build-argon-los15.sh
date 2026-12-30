@@ -48,6 +48,10 @@ install -D -m 0644 "$root/device/nokia/argon/overlay/frameworks/base/core/res/re
     "$android/device/nokia/argon/overlay/frameworks/base/core/res/res/values/config.xml"
 install -D -m 0644 "$root/device/nokia/argon/overlay/frameworks/base/core/res/res/values/dimens.xml" \
     "$android/device/nokia/argon/overlay/frameworks/base/core/res/res/values/dimens.xml"
+install -D -m 0644 "$root/device/nokia/argon/overlay/packages/services/Telecomm/res/values/config.xml" \
+    "$android/device/nokia/argon/overlay/packages/services/Telecomm/res/values/config.xml"
+install -D -m 0644 "$root/device/nokia/argon/overlay/packages/apps/CarrierConfig/res/xml/vendor.xml" \
+    "$android/device/nokia/argon/overlay/packages/apps/CarrierConfig/res/xml/vendor.xml"
 for f in gpio-keys.kl matrix_keypad.kl qpnp_pon.kl; do
     install -D -m 0644 "$root/device/nokia/argon/keylayout/$f" \
         "$android/device/nokia/argon/keylayout/$f"
@@ -56,6 +60,31 @@ install -D -m 0644 "$root/device/nokia/argon/rootdir/init.qcom.rc" \
     "$android/device/nokia/argon/rootdir/init.qcom.rc"
 install -D -m 0644 "$root/device/nokia/argon/etc/public.libraries.txt" \
     "$android/device/nokia/argon/etc/public.libraries.txt"
+install -D -m 0644 "$root/device/nokia/argon/etc/audio_platform_info.xml" \
+    "$android/device/nokia/argon/etc/audio_platform_info.xml"
+python3 -c '
+import pathlib, sys, xml.etree.ElementTree as ET
+base_text = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+extra_text = pathlib.Path(sys.argv[2]).read_text(encoding="utf-8")
+existing_ims = set()
+for apn in ET.fromstring(base_text).findall("apn"):
+    types = [t.strip().lower() for t in apn.attrib.get("type", "").split(",")]
+    if "ims" in types:
+        existing_ims.add((apn.attrib.get("mcc", ""), apn.attrib.get("mnc", "")))
+kept_lines = []
+for line in extra_text.splitlines(keepends=True):
+    s = line.strip()
+    if s.startswith("<apn "):
+        el = ET.fromstring(s)
+        if (el.attrib.get("mcc", ""), el.attrib.get("mnc", "")) in existing_ims:
+            continue
+    kept_lines.append(line)
+out = base_text.replace("</apns>", "".join(kept_lines) + "\n</apns>", 1)
+ET.fromstring(out)  # validate well-formed XML
+pathlib.Path(sys.argv[3]).write_text(out, encoding="utf-8")
+' "$android/vendor/lineage/prebuilt/common/etc/apns-conf.xml" \
+  "$root/device/nokia/argon/etc/apns-ims-global.xml" \
+  "$android/device/nokia/argon/etc/apns-conf.xml"
 install -D -m 0644 "$root/device/nokia/argon/rootdir/recovery.fstab" \
     "$android/device/nokia/argon/rootdir/recovery.fstab"
 if [[ -d "$root/device/nokia/argon/recovery/root" ]]; then
@@ -65,6 +94,11 @@ if [[ -d "$root/device/nokia/argon/recovery/root" ]]; then
 fi
 install -D -m 0644 "$root/device/nokia/argon/keypad/Android.mk" "$android/device/nokia/argon/keypad/Android.mk"
 rm -f -- "$android/device/nokia/argon/keypad/default-permissions-contacts.xml"
+if [[ -d "$root/device/nokia/argon/ims" ]]; then
+    mkdir -p -- "$android/device/nokia/argon/ims"
+    rsync -a --delete "$root/device/nokia/argon/ims/" \
+        "$android/device/nokia/argon/ims/"
+fi
 for f in Android.mk memtrack_msm.c memtrack_msm.h kgsl.c; do
     install -D -m 0644 "$root/device/nokia/argon/memtrack/$f" "$android/device/nokia/argon/memtrack/$f"
 done

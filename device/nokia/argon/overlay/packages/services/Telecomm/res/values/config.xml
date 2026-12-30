@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ui_default_package" translatable="false">cc.jaxy.oos.phone</string>
+    <string name="incall_default_class" translatable="false">cc.jaxy.oos.phone.Calls</string>
+    <string name="dialer_default_class" translatable="false">cc.jaxy.oos.phone.MainActivity</string>
+</resources>
