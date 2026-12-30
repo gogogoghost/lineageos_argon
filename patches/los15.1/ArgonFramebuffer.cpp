@@ -2,8 +2,12 @@
 
 #include <algorithm>
 #include <android-base/unique_fd.h>
+#ifdef __ARM_NEON
+#include <arm_neon.h>
+#endif
 #include <errno.h>
 #include <fcntl.h>
+#include <hardware/hwcomposer_defs.h>
 #include <linux/fb.h>
 #include <memory>
 #include <string.h>
@@ -21,6 +25,7 @@ struct ArgonFramebuffer : framebuffer_device_t {
     fb_fix_screeninfo memory{};
     void* pixels = MAP_FAILED;
     uint32_t page = 0;
+    bool blanked = false;
 
     ~ArgonFramebuffer() {
         if (pixels != MAP_FAILED) {
@@ -73,6 +78,9 @@ int openArgonFramebuffer(framebuffer_device_t** device) {
 
 int postArgonFramebuffer(framebuffer_device_t* device, GraphicBuffer& buffer) {
     auto* fb = static_cast<ArgonFramebuffer*>(device);
+    if (fb->blanked) {
+        return 0;
+    }
     auto& mode = fb->mode;
     const auto& memory = fb->memory;
     const int format = buffer.getPixelFormat();
@@ -101,7 +109,17 @@ int postArgonFramebuffer(framebuffer_device_t* device, GraphicBuffer& buffer) {
             memcpy(target, source, mode.xres * sizeof(uint16_t));
         } else {
             auto* line = reinterpret_cast<uint16_t*>(target);
-            for (uint32_t x = 0; x < mode.xres; ++x) {
+            uint32_t x = 0;
+#ifdef __ARM_NEON
+            for (; x + 8 <= mode.xres; x += 8) {
+                uint8x8x4_t rgba = vld4_u8(source + 4 * x);
+                uint16x8_t rgb565 = vshll_n_u8(rgba.val[0], 8);
+                rgb565 = vsriq_n_u16(rgb565, vshll_n_u8(rgba.val[1], 8), 5);
+                rgb565 = vsriq_n_u16(rgb565, vshll_n_u8(rgba.val[2], 8), 11);
+                vst1q_u16(line + x, rgb565);
+            }
+#endif
+            for (; x < mode.xres; ++x) {
                 line[x] = ((source[4 * x] & 0xf8) << 8) |
                           ((source[4 * x + 1] & 0xfc) << 3) |
                           (source[4 * x + 2] >> 3);
@@ -121,6 +139,20 @@ int postArgonFramebuffer(framebuffer_device_t* device, GraphicBuffer& buffer) {
         return -errno;
     }
     fb->page = nextPage;
+    return 0;
+}
+
+int setArgonFramebufferPowerMode(framebuffer_device_t* device, int mode) {
+    auto* fb = static_cast<ArgonFramebuffer*>(device);
+    const bool wantBlank = (mode == HWC_POWER_MODE_OFF);
+    if (fb->blanked == wantBlank) {
+        return 0;
+    }
+    if (ioctl(fb->fd.get(), FBIOBLANK,
+              wantBlank ? FB_BLANK_POWERDOWN : FB_BLANK_UNBLANK) < 0) {
+        return -errno;
+    }
+    fb->blanked = wantBlank;
     return 0;
 }
 

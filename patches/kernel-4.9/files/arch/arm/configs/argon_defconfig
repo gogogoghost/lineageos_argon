@@ -686,3 +686,12 @@ CONFIG_DEBUG_FS=y
 # CONFIG_DEBUG_STACK_USAGE is not set
 # CONFIG_MEMTEST is not set
 # CONFIG_INPUT_EVBUG is not set
+
+# Performance and memory optimizations for dual-core Cortex-A7 / 512MB RAM
+CONFIG_LZ4_COMPRESS=y
+CONFIG_CRYPTO_LZ4=y
+# CONFIG_DEBUG_PREEMPT is not set
+# CONFIG_SCHED_DEBUG is not set
+# CONFIG_SLUB_DEBUG is not set
+# CONFIG_DEBUG_MEMORY_INIT is not set
+# CONFIG_DEBUG_USER is not set

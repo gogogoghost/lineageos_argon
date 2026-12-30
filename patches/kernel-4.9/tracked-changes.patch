@@ -3159,10 +3159,10 @@ index 9c0d5247..521caae9 100644
  		return xres * bpp;
  }
 diff --git a/drivers/video/fbdev/msm/mdp3_ctrl.c b/drivers/video/fbdev/msm/mdp3_ctrl.c
-index f84ec771..90d01814 100644
+index f84ec771..c0f6249a 100644
 --- a/drivers/video/fbdev/msm/mdp3_ctrl.c
 +++ b/drivers/video/fbdev/msm/mdp3_ctrl.c
-@@ -1775,6 +1775,26 @@ static void mdp3_ctrl_pan_display(struct msm_fb_data_type *mfd)
+@@ -1775,6 +1775,27 @@ static void mdp3_ctrl_pan_display(struct msm_fb_data_type *mfd)
  		mdp3_ctrl_reset_countdown(mdp3_session, mfd);
  		mdp3_ctrl_notify(mdp3_session, MDP_NOTIFY_FRAME_BEGIN);
  		mdp3_ctrl_clk_enable(mfd, 1);
@@ -3173,6 +3173,7 @@ index f84ec771..90d01814 100644
 +				(char *)mfd->fbi->screen_base + offset,
 +				fbi->fix.smem_len - offset,
 +				spi_stride);
++			mdp3_release_splash_memory(mfd);
 +			pr_debug("argon_spi_kickoff: off=%u len=%u stride=%u rc=%d\n",
 +				offset, fbi->fix.smem_len - offset,
 +				spi_stride, rc);
@@ -3189,7 +3190,7 @@ index f84ec771..90d01814 100644
  		if (mdp3_session->first_commit) {
  			rc = mdp3_map_pan_buff_immediate(mfd);
  			if (IS_ERR_VALUE(rc))
-@@ -1797,6 +1817,8 @@ static void mdp3_ctrl_pan_display(struct msm_fb_data_type *mfd)
+@@ -1797,6 +1818,8 @@ static void mdp3_ctrl_pan_display(struct msm_fb_data_type *mfd)
  		mdp3_session->dma_active = 1;
  		reinit_completion(&mdp3_session->dma_completion);
  		mdp3_ctrl_notify(mdp3_session, MDP_NOTIFY_FRAME_FLUSHED);
@@ -3198,7 +3199,7 @@ index f84ec771..90d01814 100644
  	} else {
  		pr_debug("mdp3_ctrl_pan_display no memory, stop interface");
  		mdp3_clk_enable(1, 0);
-@@ -1817,6 +1839,10 @@ static void mdp3_ctrl_pan_display(struct msm_fb_data_type *mfd)
+@@ -1817,6 +1840,10 @@ static void mdp3_ctrl_pan_display(struct msm_fb_data_type *mfd)
  				panel->event_handler(panel,
  					MDSS_EVENT_POST_PANEL_ON, NULL);
  		}
@@ -3242,7 +3243,7 @@ index a9a878e6..63e7ac41 100644
  
  	return dma_buf_attach(dma_buf, mdss_smmu->dev);
 diff --git a/drivers/video/fbdev/msm/mdss_spi_panel.c b/drivers/video/fbdev/msm/mdss_spi_panel.c
-index 86a1c1c3..0e9692f0 100644
+index 86a1c1c3..953c0b9f 100644
 --- a/drivers/video/fbdev/msm/mdss_spi_panel.c
 +++ b/drivers/video/fbdev/msm/mdss_spi_panel.c
 @@ -58,16 +58,18 @@ static int mdss_spi_panel_reset(struct mdss_panel_data *pdata, int enable)
@@ -3286,7 +3287,28 @@ index 86a1c1c3..0e9692f0 100644
  		if (ret) {
  			pr_err("%s: Panel OFF failed\n", __func__);
  			return ret;
-@@ -458,6 +464,22 @@ int mdss_spi_panel_kickoff(struct mdss_panel_data *pdata,
+@@ -440,11 +446,15 @@ int mdss_spi_panel_kickoff(struct mdss_panel_data *pdata,
+ 	padding_length = dma_stride - actual_stride;
+ 
+ 	/* remove the padding and copy to continuous buffer */
+-	while (scan_count < panel_yres) {
+-		memcpy((tx_buf + scan_count * actual_stride),
+-			(buf + scan_count * (actual_stride + padding_length)),
+-				actual_stride);
+-		scan_count++;
++	if (padding_length == 0) {
++		memcpy(tx_buf, buf, ctrl_pdata->byte_pre_frame);
++	} else {
++		while (scan_count < panel_yres) {
++			memcpy((tx_buf + scan_count * actual_stride),
++				(buf + scan_count * (actual_stride + padding_length)),
++					actual_stride);
++			scan_count++;
++		}
+ 	}
+ 
+ 	enable_spi_panel_te_irq(ctrl_pdata, true);
+@@ -458,6 +468,22 @@ int mdss_spi_panel_kickoff(struct mdss_panel_data *pdata,
  	if (rc == 0)
  		pr_err("wait panel TE time out\n");
  
@@ -3309,7 +3331,7 @@ index 86a1c1c3..0e9692f0 100644
  	rc = mdss_spi_tx_pixel(tx_buf, ctrl_pdata->byte_pre_frame);
  	mutex_unlock(&ctrl_pdata->spi_tx_mutex);
  
-@@ -482,6 +504,30 @@ static int mdss_spi_read_panel_data(struct mdss_panel_data *pdata,
+@@ -482,6 +508,30 @@ static int mdss_spi_read_panel_data(struct mdss_panel_data *pdata,
  	return rc;
  }
  
@@ -3340,7 +3362,7 @@ index 86a1c1c3..0e9692f0 100644
  static int mdss_spi_panel_on(struct mdss_panel_data *pdata)
  {
  	struct spi_panel_data *ctrl = NULL;
-@@ -497,6 +543,16 @@ static int mdss_spi_panel_on(struct mdss_panel_data *pdata)
+@@ -497,6 +547,16 @@ static int mdss_spi_panel_on(struct mdss_panel_data *pdata)
  				panel_data);
  
  	for (i = 0; i < ctrl->on_cmds.cmd_cnt; i++) {
@@ -3357,7 +3379,7 @@ index 86a1c1c3..0e9692f0 100644
  		/* pull down dc gpio indicate this is command */
  		gpio_direction_output(ctrl->disp_dc_gpio, 0);
  		mdss_spi_tx_command(ctrl->on_cmds.cmds[i].command);
-@@ -1167,11 +1223,25 @@ static void mdss_spi_panel_bklt_pwm(struct spi_panel_data *ctrl, int level)
+@@ -1167,11 +1227,25 @@ static void mdss_spi_panel_bklt_pwm(struct spi_panel_data *ctrl, int level)
  static void mdss_spi_panel_bl_ctrl(struct mdss_panel_data *pdata,
  							u32 bl_level)
  {

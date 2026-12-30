@@ -36,7 +36,7 @@ index 1ac21c6..3b24e9d 100644
      const auto& activeConfig = mHwc.getActiveConfig(disp);
      mConsumer->setDefaultBufferSize(activeConfig->getWidth(),
 diff --git a/services/surfaceflinger/DisplayHardware/HWComposer_hwc1.cpp b/services/surfaceflinger/DisplayHardware/HWComposer_hwc1.cpp
-index dcb2913..ec8cbf3 100644
+index dcb2913..a1c3b80 100644
 --- a/services/surfaceflinger/DisplayHardware/HWComposer_hwc1.cpp
 +++ b/services/surfaceflinger/DisplayHardware/HWComposer_hwc1.cpp
 @@ -45,6 +45,9 @@
@@ -67,7 +67,19 @@ index dcb2913..ec8cbf3 100644
  }
  
  status_t HWComposer::initCheck() const {
-@@ -869,8 +876,13 @@ int HWComposer::fbPost(int32_t id,
+@@ -817,6 +824,11 @@ status_t HWComposer::setPowerMode(int disp, int mode) {
+                     mode == HWC_POWER_MODE_OFF ? 1 : 0);
+         }
+     }
++#ifdef ARGON_SPI_FRAMEBUFFER
++    if (disp == HWC_DISPLAY_PRIMARY && mFbDev) {
++        return setArgonFramebufferPowerMode(mFbDev, mode);
++    }
++#endif
+     return NO_ERROR;
+ }
+ 
+@@ -869,8 +881,13 @@ int HWComposer::fbPost(int32_t id,
      if (mHwc && hwcHasApiVersion(mHwc, HWC_DEVICE_API_VERSION_1_1)) {
          return setFramebufferTarget(id, acquireFence, buffer);
      } else {

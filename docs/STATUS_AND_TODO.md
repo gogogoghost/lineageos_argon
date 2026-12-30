@@ -53,9 +53,10 @@
 
 ## 3. 已知问题与后续待办
 
-1. **最新内核与锁屏生命周期验证（`#84/dtb+wakeup`）**：
-   - `boot.img`（`mmcblk0p26`，`9105408` B）：`eddf9d8159e0744bfa09d3b6c63cc810570d3e2c8a73382cef3c083a82090b9c`、`wlan.ko`：`3d6b4c92981278289057311aee909a19929beb854cfae8fb128baeee038be78a`（含 `#78` 相机 3A 修复、`#79` 按键背光、`#80` 充电中断、`#82/#83` 深度休眠与续航优化、`#84` GC9305 唤醒防花屏与背光渐亮修复，以及 `matrix-keypad` `wakeup-source` 任意物理键深睡唤醒）；
-   - **亮屏/熄屏/滑盖/锁屏统一生命周期**（`services.jar` + `KeypadSystemUI.apk`）：滑盖/翻盖无安全密码时键盘锁严格由物理盖子控制（开盖永不弹锁屏、合盖自动锁屏熄屏且隐藏底部“解锁”按钮与密码框、滑开零延迟解锁）；开盖或直板机熄屏态下任意物理键均可唤醒且自动消费该唤醒按键，合盖态禁止键盘误触唤醒（仅电源键可亮屏看时间或滑开解锁）。
+1. **最新内核与全链路性能优化验证（`#85`）**：
+   - `boot.img`（`mmcblk0p26`，`9076736` B）：`9932d0cd909ec4f0fb92459a08f0f0726c0eba6251f95c6ddcff4a18f5ce76e3`（含 `#82/#83` 深度休眠、`#84` GC9305 唤醒防花屏与背光渐亮修复、`matrix-keypad` 深睡唤醒源，以及 `#85` 全链路性能与内存优化）；
+   - **实测性能与内存收益**：`mdp3_ctrl_pan_display` 首帧释放永久泄漏的 `12 MiB` `cont_splash` 物理内存（`MemTotal` `389.8 MB → 402.1 MB`）；关闭 `DEBUG_PREEMPT`/`SCHED_DEBUG`/`SLUB_DEBUG` 热路径调试开销（内核 `Slab` `47.4 MB → 39.0 MB`，开机 `Free RAM` `113.6 MB → 150.9 MB`）；ZRAM 切换为 `lz4`；eMMC 切 `deadline` + `read_ahead_kb=128` + `iostats=0`；`schedutil` 调优（`500/20000us` + `hispeed 1094MHz@85%`）；Android Go Dalvik/dex2oat 堆收敛（`64m/128m`、`dex2oat-Xmx=128m`、`threads=2`）；`WCNSS_qcom_cfg.ini` 关闭 `wlanLoggingEnable=0` 消除每秒 3.5 次 Netlink 报错唤醒；`ArgonFramebuffer` / `HWComposer` 接入息屏 `FBIOBLANK` 将息屏 `TE_GPIO` 中断从 62 Hz 降至 `0` 并采用 ARM NEON 向量化每帧 RGBA8888 → RGB565 转换、`mdss_spi_panel_kickoff` 改为单次整帧 `memcpy`。
+   - **亮屏/熄屏/滑盖/锁屏统一生命周期**（`services.jar` + `KeypadSystemUI.apk`）：滑盖/翻盖无安全密码时键盘锁严格由物理盖子控制，开盖/直板机熄屏任意物理键可唤醒并自动消费该唤醒按键，合盖防误触。
 2. **硬件收尾**：
    - 验证 Android 系统提示音/媒体播放与耳机/听筒路由（`EAR_S`、`HPHL`/`HPHR`）；
    - 按需排查 `SupplicantStaIfaceHal` 私有命令返回 `FAILURE_UNKNOWN`、`Power` HAL 缺失告警；

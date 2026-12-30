@@ -1,4 +1,11 @@
 # Stage 1 Android 8.1 Go build for Nokia 8110 4G (argon)
+# Place Dalvik/ART 512MB overrides before go_defaults_512.mk so first-wins keeps them.
+PRODUCT_PROPERTY_OVERRIDES += \
+    dalvik.vm.heapgrowthlimit=64m \
+    dalvik.vm.heapsize=128m \
+    dalvik.vm.dex2oat-Xmx=128m \
+    dalvik.vm.dex2oat-threads=2
+
 $(call inherit-product, build/target/product/core_tiny.mk)
 $(call inherit-product, build/target/product/go_defaults_512.mk)
 $(call inherit-product, vendor/lineage/config/lineage_sdk_common.mk)
@@ -196,8 +203,6 @@ PRODUCT_PROPERTY_OVERRIDES += \
     config.disable_atlas=true \
     ro.sys.fw.bg_apps_limit=8 \
     dalvik.vm.heapstartsize=5m \
-    dalvik.vm.heapgrowthlimit=48m \
-    dalvik.vm.heapsize=96m \
     dalvik.vm.heaptargetutilization=0.75 \
     dalvik.vm.heapminfree=512k \
     dalvik.vm.heapmaxfree=2m \
