@@ -47,6 +47,10 @@ dsds_stats_patch="$root/patches/los15.1/frameworks_base_dsds_batterystats.patch"
 if [[ -f "$dsds_stats_patch" ]] && ! git -C "$android/frameworks/base" apply --reverse --check "$dsds_stats_patch" 2>/dev/null; then
     git -C "$android/frameworks/base" apply "$dsds_stats_patch"
 fi
+adb_root_patch="$root/patches/los15.1/system_core_adb_user_root_toggle.patch"
+if [[ -f "$adb_root_patch" ]] && ! git -C "$android/system/core" apply --reverse --check "$adb_root_patch" 2>/dev/null; then
+    git -C "$android/system/core" apply "$adb_root_patch"
+fi
 install -m 0644 "$root/device/nokia/argon/argon_go.mk" "$android/device/nokia/argon/argon_go.mk"
 install -m 0644 "$root/device/nokia/argon/BoardConfig.mk" "$android/device/nokia/argon/BoardConfig.mk"
 install -m 0644 "$root/device/nokia/argon/manifest.xml" "$android/device/nokia/argon/manifest.xml"
@@ -66,6 +70,8 @@ for f in gpio-keys.kl matrix_keypad.kl qpnp_pon.kl; do
 done
 install -D -m 0644 "$root/device/nokia/argon/rootdir/init.qcom.rc" \
     "$android/device/nokia/argon/rootdir/init.qcom.rc"
+install -D -m 0644 "$root/device/nokia/argon/rootdir/init.qcom.usb.rc" \
+    "$android/device/nokia/argon/rootdir/init.qcom.usb.rc"
 install -D -m 0644 "$root/device/nokia/argon/etc/public.libraries.txt" \
     "$android/device/nokia/argon/etc/public.libraries.txt"
 install -D -m 0644 "$root/device/nokia/argon/etc/audio_platform_info.xml" \
@@ -123,7 +129,7 @@ build_android() (
 
     cd -- "$android"
     source build/envsetup.sh
-    lunch argon_go-userdebug
+    lunch "argon_go-${ARGON_BUILD_VARIANT:-userdebug}"
     m -j"${ARGON_LOS15_JOBS:-$(nproc)}" "$@"
 )
 

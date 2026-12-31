@@ -6,7 +6,7 @@ on fs
     write /config/usb_gadget/g1/idVendor 0x18d1
     write /config/usb_gadget/g1/idProduct 0x4ee7
     mkdir /config/usb_gadget/g1/strings/0x409 0770 shell shell
-    write /config/usb_gadget/g1/strings/0x409/serialnumber ca45936
+    write /config/usb_gadget/g1/strings/0x409/serialnumber ${ro.serialno}
     write /config/usb_gadget/g1/strings/0x409/manufacturer Nokia
     write /config/usb_gadget/g1/strings/0x409/product "Nokia 8110 4G"
     mkdir /config/usb_gadget/g1/configs/b.1 0770 shell shell
@@ -25,7 +25,17 @@ on property:sys.usb.configfs=0
 on boot
     setprop sys.usb.configfs 1
     setprop sys.usb.controller msm_hsusb
+
+on boot && property:ro.debuggable=1
     setprop sys.usb.config adb
+
+on property:lineage.service.adb.root=1 && property:init.svc.adbd=running
+    write /config/usb_gadget/g1/UDC "none"
+    restart adbd
+
+on property:lineage.service.adb.root=0 && property:init.svc.adbd=running
+    write /config/usb_gadget/g1/UDC "none"
+    restart adbd
 
 # The common configfs rules start adbd and bind the selected functions.
 # Kernel MTP/PTP uses /dev/mtp_usb and has no FunctionFS endpoints to await.

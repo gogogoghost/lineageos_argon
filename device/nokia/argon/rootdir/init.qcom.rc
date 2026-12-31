@@ -61,6 +61,8 @@ on boot
     setprop service.qti.ims.enabled 1
     setprop persist.dbg.ims_volte_enable 1
     setprop persist.dbg.volte_avail_ovr 1
+
+on boot && property:ro.debuggable=1
     setprop persist.sys.usb.config adb
 
 on property:sys.boot_completed=1

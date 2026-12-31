@@ -1,0 +1,85 @@
+diff --git a/adb/Android.mk b/adb/Android.mk
+index ece0645..f50306d 100644
+--- a/adb/Android.mk
++++ b/adb/Android.mk
+@@ -351,10 +351,10 @@ LOCAL_CFLAGS := \
+     -Wno-deprecated-declarations \
+ 
+ LOCAL_CFLAGS += -DALLOW_ADBD_NO_AUTH=$(if $(filter userdebug eng,$(TARGET_BUILD_VARIANT)),1,0)
++LOCAL_CFLAGS += -DALLOW_ADBD_ROOT=1
+ 
+ ifneq (,$(filter userdebug eng,$(TARGET_BUILD_VARIANT)))
+ LOCAL_CFLAGS += -DALLOW_ADBD_DISABLE_VERITY=1
+-LOCAL_CFLAGS += -DALLOW_ADBD_ROOT=1
+ endif
+ 
+ LOCAL_MODULE := adbd
+diff --git a/adb/daemon/main.cpp b/adb/daemon/main.cpp
+index c510535..7a271d7 100644
+--- a/adb/daemon/main.cpp
++++ b/adb/daemon/main.cpp
+@@ -51,7 +51,8 @@ static const char* root_seclabel = nullptr;
+ 
+ static void drop_capabilities_bounding_set_if_needed(struct minijail *j) {
+ #if defined(ALLOW_ADBD_ROOT)
+-    if (__android_log_is_debuggable()) {
++    if (__android_log_is_debuggable() ||
++        (android::base::GetIntProperty("persist.sys.root_access", 0) & 2) == 2) {
+         return;
+     }
+ #endif
+@@ -72,15 +73,18 @@ static bool should_drop_privileges() {
+     //   Drop privileges by default. Set to 1 on userdebug and user builds.
+     bool ro_secure = android::base::GetBoolProperty("ro.secure", true);
+     bool ro_debuggable = __android_log_is_debuggable();
++    bool adb_root_enabled =
++        (android::base::GetIntProperty("persist.sys.root_access", 0) & 2) == 2;
+ 
+     // Drop privileges if ro.secure is set...
+     bool drop = ro_secure;
+ 
+-    // ... except "adb root" lets you keep privileges in a debuggable build.
++    // ... except "adb root" lets you keep privileges when debuggable or when
++    // explicitly enabled in Settings -> Developer options.
+     std::string prop = android::base::GetProperty("lineage.service.adb.root", "");
+     bool adb_root = (prop == "1");
+     bool adb_unroot = (prop == "0");
+-    if (ro_debuggable && adb_root) {
++    if ((ro_debuggable || adb_root_enabled) && adb_root) {
+         drop = false;
+     }
+     // ... and "adb unroot" lets you explicitly drop privileges.
+diff --git a/adb/services.cpp b/adb/services.cpp
+index 08df6ba..d32553c 100644
+--- a/adb/services.cpp
++++ b/adb/services.cpp
+@@ -78,19 +78,21 @@ void restart_root_service(int fd, void *cookie) {
+         WriteFdExactly(fd, "adbd is already running as root\n");
+         adb_close(fd);
+     } else {
+-        if (!__android_log_is_debuggable()) {
+-            WriteFdExactly(fd, "adbd cannot run as root in production builds\n");
++        int root_access = android::base::GetIntProperty("persist.sys.root_access", 0);
++        bool adb_root_enabled = (root_access & 2) == 2;
++        std::string build_type = android::base::GetProperty("ro.build.type", "");
++        std::string lineage_version = android::base::GetProperty("ro.lineage.version", "");
++
++        if (!__android_log_is_debuggable() && !adb_root_enabled) {
++            WriteFdExactly(fd, "root access is disabled by system setting - "
++                    "enable in Settings -> Developer options\n");
+             adb_close(fd);
+             return;
+         }
+ 
+-        std::string root_access = android::base::GetProperty("persist.sys.root_access", "0");
+-        std::string build_type = android::base::GetProperty("ro.build.type", "");
+-        std::string lineage_version = android::base::GetProperty("ro.lineage.version", "");
+-
+-        if (!lineage_version.empty() && build_type != "eng" && (std::stoi(root_access) & 2) != 2) {
++        if (!lineage_version.empty() && build_type != "eng" && !adb_root_enabled) {
+             WriteFdExactly(fd, "root access is disabled by system setting - "
+-                    "enable in Settings -> System -> Development options\n");
++                    "enable in Settings -> Developer options\n");
+             adb_close(fd);
+             return;
+         }

@@ -18,7 +18,20 @@ for key in releasekey platform shared media; do
 done
 
 if [[ ${ARGON_SKIP_BUILD:-0} != 1 ]]; then
-    ARGON_LOS15_TARGETS="target-files-package otatools bro" "$root/scripts/build-argon-los15.sh"
+    variant="${ARGON_BUILD_VARIANT:-user}"
+    prod_out="$out_dir/target/product/argon"
+    cur_type=$(grep -m1 '^ro\.build\.type=' "$prod_out/system/build.prop" 2>/dev/null | cut -d= -f2 || true)
+    if [[ -n "$cur_type" && "$cur_type" != "$variant" ]]; then
+        echo "==> Cleaning staging directories for build variant switch ($cur_type -> $variant)"
+        rm -rf -- "$prod_out/system" "$prod_out/root" "$prod_out/recovery" \
+            "$prod_out/obj/PACKAGING/target_files_intermediates" \
+            "$prod_out/obj/EXECUTABLES/adbd_intermediates" \
+            "$prod_out/obj/ETC/system_build_prop_intermediates" \
+            "$prod_out/system.img" "$prod_out/boot.img" "$prod_out/recovery.img"
+    fi
+    ARGON_BUILD_VARIANT="$variant" \
+    ARGON_LOS15_TARGETS="target-files-package otatools bro" \
+        "$root/scripts/build-argon-los15.sh"
 fi
 
 tf_dir="$out_dir/target/product/argon/obj/PACKAGING/target_files_intermediates"

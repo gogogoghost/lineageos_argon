@@ -209,11 +209,24 @@ ARGON_FIRMWARE := \
 PRODUCT_COPY_FILES += $(foreach fw,$(ARGON_FIRMWARE), \
     device/nokia/argon/prebuilt/firmware/$(fw):$(TARGET_COPY_OUT_VENDOR)/firmware/$(fw))
 
+ifneq ($(TARGET_BUILD_VARIANT),user)
 PRODUCT_DEFAULT_PROPERTY_OVERRIDES += \
     ro.adb.secure=0 \
     ro.secure=0 \
     ro.debuggable=1 \
     service.adb.root=1 \
+    lineage.service.adb.root=1 \
+    persist.sys.usb.config=adb
+else
+PRODUCT_DEFAULT_PROPERTY_OVERRIDES += \
+    ro.adb.secure=1 \
+    ro.secure=1 \
+    ro.debuggable=0 \
+    persist.sys.root_access=0 \
+    persist.sys.usb.config=none
+endif
+
+PRODUCT_DEFAULT_PROPERTY_OVERRIDES += \
     rild.libpath=/vendor/lib/libril-qc-qmi-1.so \
     persist.radio.multisim.config=dsds \
     ro.telephony.default_network=20,20 \
@@ -234,9 +247,7 @@ PRODUCT_DEFAULT_PROPERTY_OVERRIDES += \
     persist.audio.fluence.voicerec=false \
     ro.com.android.dataroaming=false \
     ro.telephony.call_ring.multiple=false \
-    keyguard.no_require_sim=true \
-    lineage.service.adb.root=1 \
-    persist.sys.usb.config=adb
+    keyguard.no_require_sim=true
 
 PRODUCT_PROPERTY_OVERRIDES += \
     ro.sf.lcd_density=120 \
@@ -261,12 +272,6 @@ PRODUCT_PROPERTY_OVERRIDES += \
     dalvik.vm.heaptargetutilization=0.75 \
     dalvik.vm.heapminfree=512k \
     dalvik.vm.heapmaxfree=2m \
-    persist.sys.usb.config=adb \
-    ro.sys.usb.default.config=adb \
-    ro.adb.secure=0 \
-    ro.secure=0 \
-    ro.debuggable=1 \
-    service.adb.root=1 \
     rild.libpath=/vendor/lib/libril-qc-qmi-1.so \
     persist.radio.multisim.config=dsds \
     ro.telephony.default_network=20,20 \
@@ -288,6 +293,19 @@ PRODUCT_PROPERTY_OVERRIDES += \
     ro.com.android.dataroaming=false \
     ro.telephony.call_ring.multiple=false \
     keyguard.no_require_sim=true
+
+ifneq ($(TARGET_BUILD_VARIANT),user)
+PRODUCT_PROPERTY_OVERRIDES += \
+    persist.sys.usb.config=adb \
+    ro.sys.usb.default.config=adb \
+    ro.adb.secure=0 \
+    ro.secure=0 \
+    ro.debuggable=1 \
+    service.adb.root=1
+else
+PRODUCT_PROPERTY_OVERRIDES += \
+    ro.sys.usb.default.config=none
+endif
 
 ifneq ($(strip $(ARGON_LOS15_KERNEL_MODULE_DIR)),)
 PRODUCT_PACKAGES += \
