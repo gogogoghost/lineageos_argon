@@ -51,6 +51,10 @@ adb_root_patch="$root/patches/los15.1/system_core_adb_user_root_toggle.patch"
 if [[ -f "$adb_root_patch" ]] && ! git -C "$android/system/core" apply --reverse --check "$adb_root_patch" 2>/dev/null; then
     git -C "$android/system/core" apply "$adb_root_patch"
 fi
+init_permissive_patch="$root/patches/los15.1/system_core_init_permissive_user.patch"
+if [[ -f "$init_permissive_patch" ]] && ! git -C "$android/system/core" apply --reverse --check "$init_permissive_patch" 2>/dev/null; then
+    git -C "$android/system/core" apply "$init_permissive_patch"
+fi
 install -m 0644 "$root/device/nokia/argon/argon_go.mk" "$android/device/nokia/argon/argon_go.mk"
 install -m 0644 "$root/device/nokia/argon/BoardConfig.mk" "$android/device/nokia/argon/BoardConfig.mk"
 install -m 0644 "$root/device/nokia/argon/manifest.xml" "$android/device/nokia/argon/manifest.xml"
