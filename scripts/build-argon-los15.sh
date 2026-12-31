@@ -28,8 +28,12 @@ if ! git -C "$android/frameworks/native" apply --reverse --check "$direct_gpu_pa
     git -C "$android/frameworks/native" apply "$direct_gpu_patch"
 fi
 recovery_patch="$root/patches/los15.1/bootable_recovery_argon.patch"
-if [[ -f "$recovery_patch" ]] && ! git -C "$android/bootable/recovery" apply --reverse --check "$recovery_patch" 2>/dev/null; then
-    git -C "$android/bootable/recovery" apply "$recovery_patch"
+recovery_ui_patch="$root/patches/los15.1/bootable_recovery_argon_sideload.patch"
+if ! git -C "$android/bootable/recovery" apply --reverse --check "$recovery_ui_patch" 2>/dev/null; then
+    if ! git -C "$android/bootable/recovery" apply --reverse --check "$recovery_patch" 2>/dev/null; then
+        git -C "$android/bootable/recovery" apply "$recovery_patch"
+    fi
+    git -C "$android/bootable/recovery" apply "$recovery_ui_patch"
 fi
 webview_patch="$root/patches/los15.1/external_chromium_webview_extract_jni.patch"
 if [[ -f "$webview_patch" ]] && ! git -C "$android/external/chromium-webview/patches" apply --reverse --check "$webview_patch" 2>/dev/null; then
@@ -50,6 +54,10 @@ fi
 adb_root_patch="$root/patches/los15.1/system_core_adb_user_root_toggle.patch"
 if [[ -f "$adb_root_patch" ]] && ! git -C "$android/system/core" apply --reverse --check "$adb_root_patch" 2>/dev/null; then
     git -C "$android/system/core" apply "$adb_root_patch"
+fi
+adb_restart_patch="$root/patches/los15.1/system_core_adb_root_restart.patch"
+if ! git -C "$android/system/core" apply --reverse --check "$adb_restart_patch" 2>/dev/null; then
+    git -C "$android/system/core" apply "$adb_restart_patch"
 fi
 init_permissive_patch="$root/patches/los15.1/system_core_init_permissive_user.patch"
 if [[ -f "$init_permissive_patch" ]] && ! git -C "$android/system/core" apply --reverse --check "$init_permissive_patch" 2>/dev/null; then

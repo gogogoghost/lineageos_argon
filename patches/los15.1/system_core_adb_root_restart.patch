@@ -1,0 +1,29 @@
+diff --git a/adb/daemon/main.cpp b/adb/daemon/main.cpp
+index 7a271d7..1cc2a16 100644
+--- a/adb/daemon/main.cpp
++++ b/adb/daemon/main.cpp
+@@ -132,6 +132,12 @@ static void drop_privileges(int server_port) {
+         // minijail_enter() will abort if any priv-dropping step fails.
+         minijail_enter(jail.get());
+ 
++        // User builds keep the adbd domain and skip the debug smart socket.
++        // The regular ADB transport still requires authentication.
++        if (!__android_log_is_debuggable()) {
++            return;
++        }
++
+         if (root_seclabel != nullptr) {
+             if (selinux_android_setcon(root_seclabel) < 0) {
+                 LOG(FATAL) << "Could not set SELinux context";
+diff --git a/rootdir/init.usb.rc b/rootdir/init.usb.rc
+index 3168f40..acdbbae 100644
+--- a/rootdir/init.usb.rc
++++ b/rootdir/init.usb.rc
+@@ -17,6 +17,7 @@ service adbd /system/bin/adbd --root_seclabel=u:r:su:s0
+     socket adbd stream 660 system system
+     disabled
+     seclabel u:r:adbd:s0
++    onrestart setprop sys.usb.ffs.ready 0
+ 
+ # adbd on at boot in emulator
+ on property:ro.kernel.qemu=1

@@ -29,12 +29,11 @@ on boot
 on boot && property:ro.debuggable=1
     setprop sys.usb.config adb
 
-on property:lineage.service.adb.root=1 && property:init.svc.adbd=running
-    write /config/usb_gadget/g1/UDC "none"
-    restart adbd
+# Queue an event so reaching the running state does not itself request a restart.
+on property:lineage.service.adb.root=*
+    trigger argon-restart-adbd
 
-on property:lineage.service.adb.root=0 && property:init.svc.adbd=running
-    write /config/usb_gadget/g1/UDC "none"
+on argon-restart-adbd && property:init.svc.adbd=running
     restart adbd
 
 # The common configfs rules start adbd and bind the selected functions.
