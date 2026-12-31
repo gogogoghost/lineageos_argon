@@ -895,7 +895,7 @@ index df92a0d..6bc9114 100644
      } else if (!just_exit) {
        // Always show menu if no command is specified
 diff --git a/screen_ui.cpp b/screen_ui.cpp
-index 0936f8c..820c4b0 100644
+index 0936f8c..b2b54a4 100644
 --- a/screen_ui.cpp
 +++ b/screen_ui.cpp
 @@ -51,6 +51,21 @@ static constexpr int kWordmarkX = 72;
@@ -992,18 +992,31 @@ index 0936f8c..820c4b0 100644
        offset += menu_char_height_ + 4;
      }
    }
-@@ -434,8 +473,8 @@ void ScreenRecoveryUI::draw_statusbar_locked() {
-   time_t now;
-   struct tm localtm;
-   time(&now);
+@@ -420,38 +459,44 @@ static const char* LONG_PRESS_HELP[] = {
+ };
+ 
+ void ScreenRecoveryUI::draw_statusbar_locked() {
+-  int y = kMarginHeight;
+-  int x;
+-
+-  int h_unit = gr_fb_width() / 9;
+-  int v_unit = gr_fb_height() / 16;
+-
+-  GRSurface* icon;
+-  int icon_x, icon_y, icon_h, icon_w;
+-
+-  // Local time
+-  char localtm_str[] = "--:--";
+-  time_t now;
+-  struct tm localtm;
+-  time(&now);
 -  if (now > TV_MIN) {
 -    localtime_r(&now, &localtm);
-+  const bool has_local_time = now > TV_MIN && localtime_r(&now, &localtm) != nullptr;
-+  if (has_local_time) {
-     snprintf(localtm_str, sizeof(localtm_str), "%02d:%02d",
-              localtm.tm_hour, localtm.tm_min);
-   }
-@@ -444,9 +483,29 @@ void ScreenRecoveryUI::draw_statusbar_locked() {
+-    snprintf(localtm_str, sizeof(localtm_str), "%02d:%02d",
+-             localtm.tm_hour, localtm.tm_min);
+-  }
+-
+   // Battery status
    bool batt_charged;
    int batt_capacity;
    get_battery_status(batt_charged, batt_capacity);
@@ -1014,18 +1027,17 @@ index 0936f8c..820c4b0 100644
 +  if (IsCompactScreen()) {
 +    gr_color(0x14, 0x18, 0x20, 255);
 +    gr_fill(0, 0, gr_fb_width(), 27);
-+    SetColor(STATUSBAR);
-+    if (has_local_time) gr_text(gr_sys_font(), kCompactInset, 6, localtm_str, false);
-+    int right = gr_fb_width() - kCompactInset;
-+    int text_x = right - static_cast<int>(strlen(batt_capacity_str)) * char_width_;
-+    if (batt_capacity < 20 || batt_charged) SetColor(HEADER);
++    const int right = gr_fb_width() - kCompactInset;
++    const int text_x = right - static_cast<int>(strlen(batt_capacity_str)) * char_width_;
++    const UIElement battery_color = (batt_capacity < 20 || batt_charged) ? HEADER : STATUSBAR;
++    SetColor(battery_color);
 +    gr_text(gr_sys_font(), text_x, 6, batt_capacity_str, false);
 +    int battery_x = text_x - 23;
 +    gr_fill(battery_x, 8, battery_x + 16, 18);
 +    gr_fill(battery_x + 16, 11, battery_x + 18, 15);
 +    gr_color(0x14, 0x18, 0x20, 255);
 +    gr_fill(battery_x + 1, 9, battery_x + 15, 17);
-+    SetColor((batt_capacity < 20 || batt_charged) ? HEADER : STATUSBAR);
++    SetColor(battery_color);
 +    gr_fill(battery_x + 2, 10, battery_x + 2 + 12 * batt_capacity / 100, 16);
 +    return;
 +  }
@@ -1033,7 +1045,35 @@ index 0936f8c..820c4b0 100644
    // Draw status bar from right to left
  
    // Time
-@@ -500,20 +559,21 @@ void ScreenRecoveryUI::draw_statusbar_locked() {
++  char localtm_str[] = "--:--";
++  const time_t now = time(nullptr);
++  struct tm localtm;
++  if (now > TV_MIN && localtime_r(&now, &localtm) != nullptr) {
++    snprintf(localtm_str, sizeof(localtm_str), "%02d:%02d", localtm.tm_hour, localtm.tm_min);
++  }
++  const int y = kMarginHeight;
+   SetColor(STATUSBAR);
+-  x = gr_fb_width() - RECOVERY_UI_MARGIN_STATUSBAR;
++  int x = gr_fb_width() - RECOVERY_UI_MARGIN_STATUSBAR;
+   x -= 5 * char_width_;
+   gr_text(gr_sys_font(), x, y, localtm_str, false);
+ 
+@@ -462,10 +507,10 @@ void ScreenRecoveryUI::draw_statusbar_locked() {
+   SetColor((batt_capacity < 20) ? HEADER : STATUSBAR);
+ 
+   // Top
+-  icon_x = x + char_width_ / 3;
+-  icon_y = y;
+-  icon_w = char_width_ / 3;
+-  icon_h = char_height_ / 12;
++  int icon_x = x + char_width_ / 3;
++  int icon_y = y;
++  int icon_w = char_width_ / 3;
++  int icon_h = char_height_ / 12;
+   gr_fill(icon_x, icon_y, icon_x + icon_w, icon_y + icon_h);
+ 
+   // Main rect
+@@ -500,20 +545,21 @@ void ScreenRecoveryUI::draw_statusbar_locked() {
   *   * 1/32: Margin
   */
  void ScreenRecoveryUI::draw_header_locked(int& y) {
@@ -1067,7 +1107,7 @@ index 0936f8c..820c4b0 100644
      } else {
        GRSurface* icon = logo_image;
        const bool boot_wordmark = HasBootWordmark(icon);
-@@ -530,7 +590,7 @@ void ScreenRecoveryUI::draw_header_locked(int& y) {
+@@ -530,7 +576,7 @@ void ScreenRecoveryUI::draw_header_locked(int& y) {
        }
        const char* title = boot_wordmark ? "Recovery" : "OrangeOS Recovery";
        int tx = kMarginWidth + (gr_fb_width() - (int)strlen(title) * menu_char_width_) / 2;
@@ -1076,7 +1116,7 @@ index 0936f8c..820c4b0 100644
        gr_text(gr_menu_font(), tx > 0 ? tx : 4, y, title, true);
        y += menu_char_height_ + 8;
      }
-@@ -552,6 +612,7 @@ void ScreenRecoveryUI::draw_header_locked(int& y) {
+@@ -552,6 +598,7 @@ void ScreenRecoveryUI::draw_header_locked(int& y) {
      icon_h = gr_get_height(icon);
      icon_x = kMarginWidth + (h_unit / 2) + ((h_unit * 1) - icon_w) / 2;
      icon_y = y + ((v_unit * 1) - icon_h) / 2;
@@ -1084,7 +1124,7 @@ index 0936f8c..820c4b0 100644
      gr_blit(icon, 0, 0, icon_w, icon_h, icon_x, icon_y);
    }
    y += v_unit;
-@@ -569,38 +630,60 @@ void ScreenRecoveryUI::draw_header_locked(int& y) {
+@@ -569,38 +616,60 @@ void ScreenRecoveryUI::draw_header_locked(int& y) {
  }
  
  void ScreenRecoveryUI::draw_text_menu_locked(int& y) {
@@ -1159,7 +1199,7 @@ index 0936f8c..820c4b0 100644
  }
  
  /*
-@@ -681,11 +764,39 @@ int ScreenRecoveryUI::draw_sideload_progress_locked() {
+@@ -681,11 +750,39 @@ int ScreenRecoveryUI::draw_sideload_progress_locked() {
    return y;
  }
  
@@ -1200,7 +1240,7 @@ index 0936f8c..820c4b0 100644
      gr_color(0, 0, 0, 255);
    } else {
      gr_color(0x0D, 0x10, 0x16, 255);
-@@ -705,13 +816,8 @@ void ScreenRecoveryUI::draw_screen_locked() {
+@@ -705,13 +802,8 @@ void ScreenRecoveryUI::draw_screen_locked() {
        break;
      }
  
@@ -1216,7 +1256,7 @@ index 0936f8c..820c4b0 100644
      } else if (menu_is_main_) {
        int text_x, text_y;
        text_x = kMarginWidth + (gr_fb_width() - (android_version_.size() * char_width_)) / 2;
-@@ -724,24 +830,40 @@ void ScreenRecoveryUI::draw_screen_locked() {
+@@ -724,24 +816,40 @@ void ScreenRecoveryUI::draw_screen_locked() {
      }
    }
    else {
@@ -1263,7 +1303,7 @@ index 0936f8c..820c4b0 100644
        }
      }
    }
-@@ -757,7 +879,7 @@ void ScreenRecoveryUI::update_screen_locked() {
+@@ -757,7 +865,7 @@ void ScreenRecoveryUI::update_screen_locked() {
  // Updates only the progress bar, if possible, otherwise redraws the screen.
  // Should only be called with updateMutex locked.
  void ScreenRecoveryUI::update_progress_locked() {
@@ -1272,7 +1312,7 @@ index 0936f8c..820c4b0 100644
      draw_screen_locked();
      pagesIdentical = true;
    }
-@@ -780,10 +902,16 @@ void ScreenRecoveryUI::ProgressThreadLoop() {
+@@ -780,10 +888,16 @@ void ScreenRecoveryUI::ProgressThreadLoop() {
      double start = now();
      pthread_mutex_lock(&updateMutex);
  
@@ -1290,7 +1330,7 @@ index 0936f8c..820c4b0 100644
        if (!intro_done) {
          if (current_frame == intro_frames - 1) {
            intro_done = true;
-@@ -814,9 +942,6 @@ void ScreenRecoveryUI::ProgressThreadLoop() {
+@@ -814,9 +928,6 @@ void ScreenRecoveryUI::ProgressThreadLoop() {
  
      pthread_mutex_unlock(&updateMutex);
  
@@ -1300,7 +1340,7 @@ index 0936f8c..820c4b0 100644
      double end = now();
      // minimum of 20ms delay between frames
      double delay = interval - (end - start);
-@@ -1002,7 +1127,13 @@ void ScreenRecoveryUI::SetProgressType(ProgressType type) {
+@@ -1002,7 +1113,13 @@ void ScreenRecoveryUI::SetProgressType(ProgressType type) {
      progress = 0;
      if (progressBarType != EMPTY) {
        update_screen_locked();
@@ -1315,7 +1355,7 @@ index 0936f8c..820c4b0 100644
      }
    }
    pthread_mutex_unlock(&updateMutex);
-@@ -1073,7 +1204,10 @@ void ScreenRecoveryUI::PrintV(const char* fmt, bool copy_to_stdout, va_list ap)
+@@ -1073,7 +1190,10 @@ void ScreenRecoveryUI::PrintV(const char* fmt, bool copy_to_stdout, va_list ap)
      }
      text_[text_row_][text_col_] = '\0';
    }
@@ -1327,7 +1367,7 @@ index 0936f8c..820c4b0 100644
    pthread_mutex_unlock(&updateMutex);
  }
  
-@@ -1115,6 +1249,36 @@ void ScreenRecoveryUI::ClearText() {
+@@ -1115,6 +1235,36 @@ void ScreenRecoveryUI::ClearText() {
  }
  
  int ScreenRecoveryUI::ShowFile(FILE* fp) {
@@ -1364,7 +1404,7 @@ index 0936f8c..820c4b0 100644
    std::vector<off_t> offsets;
    offsets.push_back(ftello(fp));
    ClearText();
-@@ -1188,11 +1352,13 @@ int ScreenRecoveryUI::ShowFile(const char* filename) {
+@@ -1188,11 +1338,13 @@ int ScreenRecoveryUI::ShowFile(const char* filename) {
  
    // Swap in the alternate screen and clear it.
    text_ = file_viewer_text_;
@@ -1378,7 +1418,7 @@ index 0936f8c..820c4b0 100644
    text_ = old_text;
    text_col_ = old_text_col;
    text_row_ = old_text_row;
-@@ -1214,12 +1380,13 @@ void ScreenRecoveryUI::StartMenu(bool is_main,
+@@ -1214,12 +1366,13 @@ void ScreenRecoveryUI::StartMenu(bool is_main,
      menu_items_.push_back(ScreenMenuItem(item));
    }
    show_menu = true;
@@ -1395,7 +1435,7 @@ index 0936f8c..820c4b0 100644
      menu_show_start = menu_sel - (menu_show_count - 1);
    }
    update_screen_locked();
-@@ -1244,7 +1411,7 @@ int ScreenRecoveryUI::SelectMenu(int sel) {
+@@ -1244,7 +1397,7 @@ int ScreenRecoveryUI::SelectMenu(int sel) {
      if (menu_sel != -1 && sel < menu_show_start) {
        menu_show_start = sel;
      }
@@ -1404,7 +1444,7 @@ index 0936f8c..820c4b0 100644
        menu_show_start = sel - (menu_show_count - 1);
      }
  
-@@ -1261,37 +1428,37 @@ int ScreenRecoveryUI::SelectMenu(const Point& point) {
+@@ -1261,37 +1414,37 @@ int ScreenRecoveryUI::SelectMenu(const Point& point) {
    pthread_mutex_lock(&updateMutex);
    if (show_menu) {
      if (point.y() < menu_start_y_) {
