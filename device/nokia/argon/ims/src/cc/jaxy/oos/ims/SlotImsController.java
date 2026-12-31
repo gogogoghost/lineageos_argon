@@ -83,10 +83,17 @@ final class SlotImsController implements QcrilImsSocket.Listener {
         @Override
         public void onReceive(Context context, Intent intent) {
             final String action = intent != null ? intent.getAction() : null;
+            final boolean inService = !TelephonyIntents.ACTION_SERVICE_STATE_CHANGED.equals(action)
+                    || isIntentInService(intent);
             mHandler.post(() -> {
                 if (isImsOwnerSlot()) {
                     if (TelephonyIntents.ACTION_SERVICE_STATE_CHANGED.equals(action)) {
+                        if (!inService) {
+                            mHandler.removeCallbacks(mRegRefreshRunnable);
+                            return;
+                        }
                         if (mRegState != ImsProto.REG_REGISTERED || !mVolteEnabled) {
+                            mRegRefreshAttempts = 0;
                             queryRegistrationAndServiceStatus();
                         }
                         return;
@@ -100,6 +107,17 @@ final class SlotImsController implements QcrilImsSocket.Listener {
                     broadcastRegistrationState(false);
                 }
             });
+        }
+
+        private boolean isIntentInService(Intent intent) {
+            if (intent == null || intent.getExtras() == null) return false;
+            try {
+                ServiceState ss = ServiceState.newFromBundle(intent.getExtras());
+                return ss.getState() == ServiceState.STATE_IN_SERVICE
+                        || ss.getDataRegState() == ServiceState.STATE_IN_SERVICE;
+            } catch (Throwable t) {
+                return false;
+            }
         }
     };
 
@@ -535,6 +553,9 @@ final class SlotImsController implements QcrilImsSocket.Listener {
     public void onSocketConnected() {
         Log.i(TAG, "[slot" + mSlotId + "] QCRIL IMS socket connected -> STATE_READY");
         setFeatureState(ImsFeature.STATE_READY);
+        if (!isImsOwnerSlot()) {
+            return;
+        }
         applyDesiredImsConfig();
         queryRegistrationAndServiceStatus();
         pollCurrentCalls();
@@ -554,6 +575,9 @@ final class SlotImsController implements QcrilImsSocket.Listener {
     public void onUnsolicited(int msgId, byte[] payload) {
         switch (msgId) {
             case ImsProto.MSG_ID_UNSOL_NETWORK_STATE_CHANGED:
+                if (!isImsOwnerSlot()) {
+                    break;
+                }
                 Log.i(TAG, "[slot" + mSlotId + "] UNSOL_NETWORK_STATE_CHANGED len=" + payload.length);
                 if (payload.length > 0) {
                     ImsProto.Registration reg = ImsProto.decodeRegistration(payload, 0, payload.length);
@@ -565,6 +589,9 @@ final class SlotImsController implements QcrilImsSocket.Listener {
                 break;
 
             case ImsProto.MSG_ID_UNSOL_SRV_STATUS_UPDATE:
+                if (!isImsOwnerSlot()) {
+                    break;
+                }
                 Log.i(TAG, "[slot" + mSlotId + "] UNSOL_SRV_STATUS_UPDATE len=" + payload.length);
                 if (payload.length > 0) {
                     applySrvStatusList(ImsProto.decodeSrvStatusList(payload, 0, payload.length));
@@ -683,18 +710,19 @@ final class SlotImsController implements QcrilImsSocket.Listener {
 
     private void scheduleRegRefresh() {
         if (mRegState == ImsProto.REG_REGISTERING) {
-            if (mRegRefreshAttempts < 36) {
-                long delayMs = (mRegRefreshAttempts < 12) ? 5000L : 15000L;
+            if (mRegRefreshAttempts < 12) {
+                long delayMs = (mRegRefreshAttempts < 4) ? 5000L
+                        : (mRegRefreshAttempts < 8) ? 15000L : 30000L;
                 mRegRefreshAttempts++;
                 mHandler.removeCallbacks(mRegRefreshRunnable);
                 mHandler.postDelayed(mRegRefreshRunnable, delayMs);
             }
         } else if (mRegState == ImsProto.REG_NOT_REGISTERED) {
             // Poll gently a few times after deregistration in case modem re-registers silently.
-            if (mRegRefreshAttempts < 6) {
+            if (mRegRefreshAttempts < 3) {
                 mRegRefreshAttempts++;
                 mHandler.removeCallbacks(mRegRefreshRunnable);
-                mHandler.postDelayed(mRegRefreshRunnable, 10000L);
+                mHandler.postDelayed(mRegRefreshRunnable, 15000L);
             }
         } else {
             mRegRefreshAttempts = 0;

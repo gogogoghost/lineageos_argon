@@ -82,7 +82,7 @@
 #define LBC_IBAT_STEP_MA		90
 
 /* Safe charging defaults for Nokia 8110 4G FIH1500/FIH1540 (4.40V 1500mAh) */
-#define ARGON_VDD_MAX_MV		4375
+#define ARGON_VDD_MAX_MV		4400
 #define ARGON_VDD_SAFE_MV		4400
 #define ARGON_VDD_JEITA_MV		4100
 #define ARGON_VIN_MIN_MV		4308
@@ -94,16 +94,21 @@
 #define ARGON_TEMP_WARM_DECIC		450	/* 45.0 C */
 #define ARGON_RECHARGE_SOC		97
 #define ARGON_RECHARGE_MV		4280
-#define ARGON_FULL_MV			4355
+#define ARGON_FULL_OCV_MV		4355
+#define ARGON_FULL_DELTA_MV		55
+#define ARGON_OCV_PROBE_MIN_UV		3500000
 #define ARGON_CUTOFF_UV			3400000
 
 /* Polling and fuel-gauge smoothing parameters */
 #define ARGON_BATT_POLL_MS		10000
 #define ARGON_BATT_IRQ_DEBOUNCE_MS	150
-#define ARGON_SOC_STEP_MIN_MS		15000
+#define ARGON_SOC_STEP_MIN_MS		30000
+#define ARGON_CHG_OCV_PROBE_MS		60000
+#define ARGON_CHG_OCV_SETTLE_MS		500
+#define ARGON_CHG_PROBE_LOAD_COMP_MV	30
 #define ARGON_VBAT_MEDIAN_SAMPLES	5
 #define ARGON_EMA_MAX_STEP_UV		35000
-#define ARGON_CHG_IR_COMP_MV		75
+#define ARGON_CHG_IR_COMP_MV		180
 #define ARGON_DISCHG_IR_COMP_MV		45
 
 static const unsigned int argon_battery_extcon_cables[] = {
@@ -131,10 +136,13 @@ struct argon_battery {
 	int vbat_avg_uv;
 	int last_vbat_uv;
 	int last_temp_decic;
+	int last_chg_delta_mv;
 	int soc;
 	int low_vbat_count;
 	bool jeita_throttled;
+	bool probing_ocv;
 	unsigned long last_soc_step_jiffies;
+	unsigned long last_chg_ocv_jiffies;
 	time64_t suspend_time;
 };
 
@@ -384,6 +392,44 @@ static int argon_estimate_ocv_uv(int vbat_uv, int chg_on)
 	return (vbat_mv + comp_mv) * 1000;
 }
 
+static int argon_probe_charging_ocv_uv(struct argon_battery *battery,
+				       int vbat_chg_uv, int *ocv_uv_out,
+				       int *delta_mv_out)
+{
+	int batt_present, chg_still_on, vbat_relaxed_uv, ret;
+
+	/* Never pause charging if battery is absent or critically low. */
+	batt_present = argon_read_bit(battery, PM8909_BATT_PRES_STATUS,
+				      PM8909_BATT_PRESENT);
+	if (batt_present <= 0 || vbat_chg_uv < ARGON_OCV_PROBE_MIN_UV)
+		return -EAGAIN;
+
+	WRITE_ONCE(battery->probing_ocv, true);
+	ret = regmap_update_bits(battery->regmap, PM8909_CHG_CTRL,
+				 PM8909_CHG_EN_MASK, 0);
+	if (ret) {
+		WRITE_ONCE(battery->probing_ocv, false);
+		return ret;
+	}
+
+	msleep(ARGON_CHG_OCV_SETTLE_MS);
+	chg_still_on = argon_read_bit(battery, PM8909_CHG_STATUS, PM8909_CHG_ON);
+	ret = argon_read_vbat_median_uv(battery, &vbat_relaxed_uv);
+
+	/* Always re-enable charging immediately after sampling. */
+	regmap_update_bits(battery->regmap, PM8909_CHG_CTRL,
+			   PM8909_CHG_EN_MASK, PM8909_CHG_ENABLE);
+	msleep(20);
+	WRITE_ONCE(battery->probing_ocv, false);
+
+	if (ret || chg_still_on > 0)
+		return ret ? ret : -EAGAIN;
+
+	*ocv_uv_out = vbat_relaxed_uv + ARGON_CHG_PROBE_LOAD_COMP_MV * 1000;
+	*delta_mv_out = max(0, (vbat_chg_uv - vbat_relaxed_uv) / 1000);
+	return 0;
+}
+
 static int argon_compute_status(int usb_online, int chg_on, int soc)
 {
 	if (usb_online <= 0)
@@ -396,10 +442,14 @@ static int argon_compute_status(int usb_online, int chg_on, int soc)
 }
 
 static void argon_battery_sample_locked(struct argon_battery *battery,
-					bool initial, bool rested)
+					bool initial, time64_t slept_sec)
 {
-	int usb_online, chg_on, temp_decic, vbat_uv, ocv_uv, target_soc;
+	int usb_online, chg_on, temp_decic, vbat_uv, ocv_uv = 0, target_soc;
 	int status;
+	bool usb_just_plugged, usb_just_unplugged;
+	bool ocv_updated = false;
+	bool chg_probed = false;
+	int chg_delta_mv = battery->last_chg_delta_mv;
 	unsigned long now_jiffies = jiffies;
 
 	usb_online = argon_read_bit(battery, PM8909_USB_INT_RT_STS,
@@ -410,6 +460,11 @@ static void argon_battery_sample_locked(struct argon_battery *battery,
 	chg_on = argon_read_bit(battery, PM8909_CHG_STATUS, PM8909_CHG_ON);
 	if (chg_on < 0)
 		chg_on = 0;
+
+	usb_just_plugged = (!initial && battery->last_usb_online <= 0 &&
+			    usb_online > 0);
+	usb_just_unplugged = (!initial && battery->last_usb_online > 0 &&
+			      usb_online <= 0);
 
 	if (argon_read_temp_decic(battery, &temp_decic) == 0) {
 		battery->last_temp_decic = temp_decic;
@@ -423,14 +478,66 @@ static void argon_battery_sample_locked(struct argon_battery *battery,
 	else
 		battery->last_vbat_uv = vbat_uv;
 
-	if (vbat_uv > 0) {
-		ocv_uv = rested ? vbat_uv : argon_estimate_ocv_uv(vbat_uv, chg_on);
+	if (usb_just_plugged) {
+		/* We already have a clean pre-plug OCV; wait one full interval. */
+		battery->last_chg_ocv_jiffies = now_jiffies;
+		battery->last_chg_delta_mv = 200;
+	}
 
+	if (vbat_uv > 0) {
+		if (chg_on > 0) {
+			bool probe_due = initial || battery->vbat_avg_uv <= 0 ||
+					 time_after_eq(now_jiffies,
+						battery->last_chg_ocv_jiffies +
+						msecs_to_jiffies(ARGON_CHG_OCV_PROBE_MS));
+
+			if (probe_due) {
+				int delta_mv = 0;
+
+				if (argon_probe_charging_ocv_uv(battery, vbat_uv,
+								&ocv_uv,
+								&delta_mv) == 0) {
+					chg_probed = true;
+					chg_delta_mv = delta_mv;
+					battery->last_chg_delta_mv = delta_mv;
+					battery->last_chg_ocv_jiffies = now_jiffies;
+					ocv_updated = true;
+				} else if (initial || battery->vbat_avg_uv <= 0 ||
+					   vbat_uv < ARGON_OCV_PROBE_MIN_UV) {
+					ocv_uv = argon_estimate_ocv_uv(vbat_uv, 1);
+					chg_delta_mv = ARGON_CHG_IR_COMP_MV;
+					battery->last_chg_delta_mv = chg_delta_mv;
+					battery->last_chg_ocv_jiffies = now_jiffies;
+					ocv_updated = true;
+				}
+			}
+		} else {
+			ocv_uv = argon_estimate_ocv_uv(vbat_uv, 0);
+			ocv_updated = true;
+		}
+	}
+
+	if (ocv_updated) {
 		if (initial || battery->vbat_avg_uv <= 0) {
 			battery->vbat_avg_uv = ocv_uv;
-		} else if (rested) {
-			/* After deep sleep, battery is near true OCV. */
-			battery->vbat_avg_uv = (battery->vbat_avg_uv + ocv_uv) / 2;
+		} else if (chg_probed) {
+			int delta = clamp(ocv_uv - battery->vbat_avg_uv,
+					  -60000, 60000);
+			battery->vbat_avg_uv += delta / 2;
+		} else if (slept_sec >= 60) {
+			/*
+			 * Waking from suspend often coincides with a modem RIL
+			 * burst; damp single-sample dips instead of snapping.
+			 */
+			int delta = clamp(ocv_uv - battery->vbat_avg_uv,
+					  -50000, 50000);
+			int div = slept_sec >= 600 ? 2 : 4;
+
+			battery->vbat_avg_uv += delta / div;
+		} else if (usb_just_unplugged) {
+			int delta = clamp(ocv_uv - battery->vbat_avg_uv,
+					  -40000, 40000);
+			battery->vbat_avg_uv += delta / 4;
 		} else {
 			int delta = clamp(ocv_uv - battery->vbat_avg_uv,
 					  -ARGON_EMA_MAX_STEP_UV,
@@ -441,8 +548,14 @@ static void argon_battery_sample_locked(struct argon_battery *battery,
 		target_soc = interpolate_pc_bms(&battery->ocv, temp_decic,
 						battery->vbat_avg_uv / 1000);
 		target_soc = clamp(target_soc, 0, 100);
-		if (usb_online > 0 && battery->vbat_avg_uv >= ARGON_FULL_MV * 1000)
-			target_soc = 100;
+		if (usb_online > 0 && chg_on > 0) {
+			if (battery->vbat_avg_uv >= ARGON_FULL_OCV_MV * 1000 &&
+			    chg_delta_mv <= ARGON_FULL_DELTA_MV)
+				target_soc = 100;
+			else if (chg_delta_mv > ARGON_FULL_DELTA_MV &&
+				 target_soc >= 100)
+				target_soc = 99;
+		}
 
 		if (chg_on == 0 && vbat_uv <= ARGON_CUTOFF_UV)
 			battery->low_vbat_count++;
@@ -456,31 +569,40 @@ static void argon_battery_sample_locked(struct argon_battery *battery,
 			/* Sustained critical voltage: step down cleanly for safe shutdown. */
 			battery->soc = max(0, battery->soc - 2);
 			battery->last_soc_step_jiffies = now_jiffies;
-		} else if (rested && target_soc < battery->soc && chg_on == 0) {
-			/* Reflect standby drain smoothly after waking from sleep. */
-			int drop = min(battery->soc - target_soc, 3);
+		} else if (slept_sec >= 60 && target_soc < battery->soc && chg_on == 0) {
+			/* Scale allowed standby step with actual sleep duration. */
+			int slept = slept_sec > 3600 ? 3600 : (int)slept_sec;
+			int max_drop = clamp(slept / 300, 1, 3);
+			int drop = min(battery->soc - target_soc, max_drop);
+
 			battery->soc -= drop;
 			battery->last_soc_step_jiffies = now_jiffies;
+		} else if (chg_on > 0) {
+			if (target_soc > battery->soc) {
+				int step = (target_soc - battery->soc >= 4) ? 2 : 1;
+
+				battery->soc = min(target_soc, battery->soc + step);
+				battery->last_soc_step_jiffies = now_jiffies;
+			}
+			if (chg_probed)
+				dev_info(battery->dev,
+					 "chg ocv probe: vchg=%dmV ocv=%dmV avg=%dmV dv=%dmV target=%d%% soc=%d%%\n",
+					 vbat_uv / 1000, ocv_uv / 1000,
+					 battery->vbat_avg_uv / 1000,
+					 chg_delta_mv, target_soc,
+					 battery->soc);
 		} else if (time_after_eq(now_jiffies,
 					 battery->last_soc_step_jiffies +
 					 msecs_to_jiffies(ARGON_SOC_STEP_MIN_MS))) {
-			if (chg_on > 0) {
-				if (target_soc > battery->soc) {
-					battery->soc++;
-					battery->last_soc_step_jiffies = now_jiffies;
-				}
-			} else {
-				if (target_soc < battery->soc) {
-					battery->soc--;
-					battery->last_soc_step_jiffies = now_jiffies;
-				}
+			if (target_soc < battery->soc) {
+				battery->soc--;
+				battery->last_soc_step_jiffies = now_jiffies;
 			}
 		}
 	}
 
 	/* Auto-kick charger on USB plug-in or if hardware timer stopped below full. */
 	if (usb_online > 0) {
-		bool usb_just_plugged = (battery->last_usb_online <= 0);
 		bool needs_recharge = (!chg_on && battery->soc < ARGON_RECHARGE_SOC &&
 				       battery->vbat_avg_uv < ARGON_RECHARGE_MV * 1000 &&
 				       !battery->jeita_throttled);
@@ -514,7 +636,7 @@ static void argon_battery_poll_work(struct work_struct *work)
 	prev_status = battery->last_status;
 	prev_soc = battery->soc;
 
-	argon_battery_sample_locked(battery, false, false);
+	argon_battery_sample_locked(battery, false, 0);
 
 	cur_usb = battery->last_usb_online;
 	usb_changed = (cur_usb != prev_usb);
@@ -538,6 +660,9 @@ static void argon_battery_poll_work(struct work_struct *work)
 static irqreturn_t argon_battery_irq(int irq, void *data)
 {
 	struct argon_battery *battery = data;
+
+	if (READ_ONCE(battery->probing_ocv))
+		return IRQ_HANDLED;
 
 	mod_delayed_work(system_wq, &battery->poll_work,
 			 msecs_to_jiffies(ARGON_BATT_IRQ_DEBOUNCE_MS));
@@ -726,7 +851,7 @@ static int argon_battery_probe(struct platform_device *pdev)
 		return ret;
 
 	mutex_lock(&battery->lock);
-	argon_battery_sample_locked(battery, true, false);
+	argon_battery_sample_locked(battery, true, 0);
 	usb_online = battery->last_usb_online;
 	mutex_unlock(&battery->lock);
 
@@ -769,10 +894,11 @@ static int argon_battery_probe(struct platform_device *pdev)
 	/* Notify msm_otg immediately so it binds extcon and sees initial VBUS. */
 	power_supply_changed(battery->usb_psy);
 	schedule_delayed_work(&battery->poll_work, msecs_to_jiffies(1000));
-	dev_info(dev, "using %s profile (%d kOhm), usb=%d chg=%d vbat=%dmV soc=%d%%\n",
+	dev_info(dev, "using %s profile (%d kOhm), usb=%d chg=%d vbat=%dmV ocv=%dmV dv=%dmV soc=%d%%\n",
 		 battery->profile.battery_type, battery->profile.batt_id_kohm,
 		 usb_online, battery->last_chg_on,
-		 battery->last_vbat_uv / 1000, battery->soc);
+		 battery->last_vbat_uv / 1000, battery->vbat_avg_uv / 1000,
+		 battery->last_chg_delta_mv, battery->soc);
 	return 0;
 }
 
@@ -812,7 +938,7 @@ static int argon_battery_resume(struct device *dev)
 		mutex_lock(&battery->lock);
 		prev_soc = battery->soc;
 		prev_status = battery->last_status;
-		argon_battery_sample_locked(battery, false, true);
+		argon_battery_sample_locked(battery, false, slept);
 		mutex_unlock(&battery->lock);
 
 		if (battery->batt_psy &&

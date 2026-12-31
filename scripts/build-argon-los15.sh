@@ -43,6 +43,10 @@ sigspoof_patch="$root/patches/los15.1/frameworks_base_sigspoof.patch"
 if [[ -f "$sigspoof_patch" ]] && ! git -C "$android/frameworks/base" apply --reverse --check "$sigspoof_patch" 2>/dev/null; then
     git -C "$android/frameworks/base" apply "$sigspoof_patch"
 fi
+dsds_stats_patch="$root/patches/los15.1/frameworks_base_dsds_batterystats.patch"
+if [[ -f "$dsds_stats_patch" ]] && ! git -C "$android/frameworks/base" apply --reverse --check "$dsds_stats_patch" 2>/dev/null; then
+    git -C "$android/frameworks/base" apply "$dsds_stats_patch"
+fi
 install -m 0644 "$root/device/nokia/argon/argon_go.mk" "$android/device/nokia/argon/argon_go.mk"
 install -m 0644 "$root/device/nokia/argon/BoardConfig.mk" "$android/device/nokia/argon/BoardConfig.mk"
 install -m 0644 "$root/device/nokia/argon/manifest.xml" "$android/device/nokia/argon/manifest.xml"

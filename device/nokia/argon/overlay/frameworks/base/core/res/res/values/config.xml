@@ -5,6 +5,8 @@
     <bool name="config_lidControlsSleep">true</bool>
     <bool name="config_lidControlsScreenLock">true</bool>
     <integer name="config_lidKeyboardAccessibility">1</integer>
+    <bool name="config_enableAutoPowerModes">true</bool>
+    <bool name="config_unplugTurnsOnScreen">true</bool>
     <bool name="config_voice_capable">true</bool>
     <bool name="config_sms_capable">true</bool>
     <bool name="config_device_volte_available">true</bool>

@@ -1,0 +1,63 @@
+diff --git a/services/core/java/com/android/server/TelephonyRegistry.java b/services/core/java/com/android/server/TelephonyRegistry.java
+index e609bd78..9a36f0d1 100644
+--- a/services/core/java/com/android/server/TelephonyRegistry.java
++++ b/services/core/java/com/android/server/TelephonyRegistry.java
+@@ -1439,14 +1439,28 @@ class TelephonyRegistry extends ITelephonyRegistry.Stub {
+     // the legacy intent broadcasting
+     //
+ 
++    private boolean shouldReportToBatteryStats(int phoneId, int subId) {
++        int defaultSubId = SubscriptionManager.getDefaultVoiceSubscriptionId();
++        if (!SubscriptionManager.isValidSubscriptionId(defaultSubId)) {
++            defaultSubId = SubscriptionManager.getDefaultDataSubscriptionId();
++        }
++        if (SubscriptionManager.isValidSubscriptionId(subId)) {
++            return !SubscriptionManager.isValidSubscriptionId(defaultSubId)
++                    || subId == defaultSubId;
++        }
++        return !SubscriptionManager.isValidSubscriptionId(defaultSubId) && phoneId == 0;
++    }
++
+     private void broadcastServiceStateChanged(ServiceState state, int phoneId, int subId) {
+-        long ident = Binder.clearCallingIdentity();
+-        try {
+-            mBatteryStats.notePhoneState(state.getState());
+-        } catch (RemoteException re) {
+-            // Can't do much
+-        } finally {
+-            Binder.restoreCallingIdentity(ident);
++        if (shouldReportToBatteryStats(phoneId, subId)) {
++            long ident = Binder.clearCallingIdentity();
++            try {
++                mBatteryStats.notePhoneState(state.getState());
++            } catch (RemoteException re) {
++                // Can't do much
++            } finally {
++                Binder.restoreCallingIdentity(ident);
++            }
+         }
+ 
+         Intent intent = new Intent(TelephonyIntents.ACTION_SERVICE_STATE_CHANGED);
+@@ -1462,13 +1476,15 @@ class TelephonyRegistry extends ITelephonyRegistry.Stub {
+ 
+     private void broadcastSignalStrengthChanged(SignalStrength signalStrength, int phoneId,
+             int subId) {
+-        long ident = Binder.clearCallingIdentity();
+-        try {
+-            mBatteryStats.notePhoneSignalStrength(signalStrength);
+-        } catch (RemoteException e) {
+-            /* The remote entity disappeared, we can safely ignore the exception. */
+-        } finally {
+-            Binder.restoreCallingIdentity(ident);
++        if (shouldReportToBatteryStats(phoneId, subId)) {
++            long ident = Binder.clearCallingIdentity();
++            try {
++                mBatteryStats.notePhoneSignalStrength(signalStrength);
++            } catch (RemoteException e) {
++                /* The remote entity disappeared, we can safely ignore the exception. */
++            } finally {
++                Binder.restoreCallingIdentity(ident);
++            }
+         }
+ 
+         Intent intent = new Intent(TelephonyIntents.ACTION_SIGNAL_STRENGTH_CHANGED);
