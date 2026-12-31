@@ -171,7 +171,9 @@ PRODUCT_COPY_FILES += \
     frameworks/base/data/keyboards/Virtual.kcm:system/usr/keychars/Virtual.kcm \
     device/nokia/argon/keylayout/matrix_keypad.kl:system/usr/keylayout/matrix_keypad.kl \
     device/nokia/argon/keylayout/gpio-keys.kl:system/usr/keylayout/gpio-keys.kl \
-    device/nokia/argon/keylayout/qpnp_pon.kl:system/usr/keylayout/qpnp_pon.kl
+    device/nokia/argon/keylayout/qpnp_pon.kl:system/usr/keylayout/qpnp_pon.kl \
+    vendor/lineage/prebuilt/common/bin/backuptool.sh:install/bin/backuptool.sh \
+    vendor/lineage/prebuilt/common/bin/backuptool.functions:install/bin/backuptool.functions
 
 # Adreno EGL and the matching gralloc ABI from the Argon factory image.
 ARGON_GRAPHICS := \
