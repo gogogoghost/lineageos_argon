@@ -32,7 +32,7 @@ index 13eb7d2..379e068 100644
      case KEY_POWER:
      case BTN_MOUSE:
 diff --git a/minui/graphics_fbdev.cpp b/minui/graphics_fbdev.cpp
-index b705db8..3a48da5 100644
+index b705db8..08fbad4 100644
 --- a/minui/graphics_fbdev.cpp
 +++ b/minui/graphics_fbdev.cpp
 @@ -28,7 +28,7 @@
@@ -102,9 +102,11 @@ index b705db8..3a48da5 100644
      // Without double-buffering, we allocate RAM for a buffer to
      // draw in, and then "flipping" the buffer consists of a
      // memcpy from the buffer we allocated to the framebuffer.
-@@ -138,7 +171,8 @@ GRSurface* MinuiBackendFbdev::Init() {
+@@ -136,17 +169,35 @@ GRSurface* MinuiBackendFbdev::Init() {
+ 
+   memset(gr_draw->data, 0, gr_draw->height * gr_draw->row_bytes);
    fb_fd = fd;
-   SetDisplayedFramebuffer(0);
+-  SetDisplayedFramebuffer(0);
  
 -  printf("framebuffer: %d (%d x %d)\n", fb_fd, gr_draw->width, gr_draw->height);
 +  printf("framebuffer: %d (%d x %d, bpp=%d, rgb565=%d)\n", fb_fd, gr_draw->width, gr_draw->height,
@@ -112,7 +114,9 @@ index b705db8..3a48da5 100644
  
    Blank(true);
    Blank(false);
-@@ -147,6 +181,23 @@ GRSurface* MinuiBackendFbdev::Init() {
++  SetDisplayedFramebuffer(0);
+ 
+   return gr_draw;
  }
  
  GRSurface* MinuiBackendFbdev::Flip() {

@@ -3176,7 +3176,7 @@ index 9c0d5247..521caae9 100644
  		return xres * bpp;
  }
 diff --git a/drivers/video/fbdev/msm/mdp3_ctrl.c b/drivers/video/fbdev/msm/mdp3_ctrl.c
-index f84ec771..c0f6249a 100644
+index f84ec771..4d6b2325 100644
 --- a/drivers/video/fbdev/msm/mdp3_ctrl.c
 +++ b/drivers/video/fbdev/msm/mdp3_ctrl.c
 @@ -1775,6 +1775,27 @@ static void mdp3_ctrl_pan_display(struct msm_fb_data_type *mfd)
@@ -3216,7 +3216,7 @@ index f84ec771..c0f6249a 100644
  	} else {
  		pr_debug("mdp3_ctrl_pan_display no memory, stop interface");
  		mdp3_clk_enable(1, 0);
-@@ -1817,6 +1840,10 @@ static void mdp3_ctrl_pan_display(struct msm_fb_data_type *mfd)
+@@ -1817,6 +1840,14 @@ static void mdp3_ctrl_pan_display(struct msm_fb_data_type *mfd)
  				panel->event_handler(panel,
  					MDSS_EVENT_POST_PANEL_ON, NULL);
  		}
@@ -3224,6 +3224,10 @@ index f84ec771..c0f6249a 100644
 +		/* Allow one panel scanout (~16 ms) before lighting backlight. */
 +		msleep(20);
 +		mdp3_session->first_commit = false;
++		if (!mdp3_res->bklt_update && mfd->bl_level > 0 &&
++		    panel && panel->set_backlight) {
++			panel->set_backlight(panel, mfd->bl_level);
++		}
  	}
  
  	mdp3_session->vsync_before_commit = 0;
