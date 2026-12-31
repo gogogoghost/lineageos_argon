@@ -1,5 +1,6 @@
 # Android 8.1 Go fstab for Nokia 8110 4G (argon) - direct verified block nodes
 #<src>                   <mnt_point>  <type>  <mnt_flags and options>                          <fs_mgr_flags>
+/dev/block/mmcblk0p16    /misc        emmc    defaults                                         defaults
 /dev/block/mmcblk0p21    /firmware    vfat    ro,nosuid,nodev,noexec                           wait,nofail
 /dev/block/mmcblk0p28    /persist     ext4    ro,noload,nosuid,nodev,noexec                    wait,nofail
 /dev/block/mmcblk0p29    /system      ext4    ro,barrier=1,discard                             wait

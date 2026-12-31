@@ -28,10 +28,14 @@ if ! git -C "$android/frameworks/native" apply --reverse --check "$direct_gpu_pa
     git -C "$android/frameworks/native" apply "$direct_gpu_patch"
 fi
 recovery_patch="$root/patches/los15.1/bootable_recovery_argon.patch"
-recovery_ui_patch="$root/patches/los15.1/bootable_recovery_argon_sideload.patch"
+recovery_sideload_patch="$root/patches/los15.1/bootable_recovery_argon_sideload.patch"
+recovery_ui_patch="$root/patches/los15.1/bootable_recovery_argon_ui.patch"
 if ! git -C "$android/bootable/recovery" apply --reverse --check "$recovery_ui_patch" 2>/dev/null; then
-    if ! git -C "$android/bootable/recovery" apply --reverse --check "$recovery_patch" 2>/dev/null; then
-        git -C "$android/bootable/recovery" apply "$recovery_patch"
+    if ! git -C "$android/bootable/recovery" apply --reverse --check "$recovery_sideload_patch" 2>/dev/null; then
+        if ! git -C "$android/bootable/recovery" apply --reverse --check "$recovery_patch" 2>/dev/null; then
+            git -C "$android/bootable/recovery" apply "$recovery_patch"
+        fi
+        git -C "$android/bootable/recovery" apply "$recovery_sideload_patch"
     fi
     git -C "$android/bootable/recovery" apply "$recovery_ui_patch"
 fi
@@ -121,6 +125,8 @@ pathlib.Path(sys.argv[3]).write_text(out, encoding="utf-8")
   "$android/device/nokia/argon/etc/apns-conf.xml"
 install -D -m 0644 "$root/device/nokia/argon/rootdir/recovery.fstab" \
     "$android/device/nokia/argon/rootdir/recovery.fstab"
+install -D -m 0644 "$root/device/nokia/argon/rootdir/fstab.qcom" \
+    "$android/device/nokia/argon/rootdir/fstab.qcom"
 if [[ -d "$root/device/nokia/argon/recovery/root" ]]; then
     mkdir -p -- "$android/device/nokia/argon/recovery/root"
     rsync -a --delete "$root/device/nokia/argon/recovery/root/" \
