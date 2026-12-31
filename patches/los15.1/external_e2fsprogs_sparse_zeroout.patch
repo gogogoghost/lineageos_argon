@@ -1,0 +1,11 @@
+diff --git a/lib/ext2fs/sparse_io.c b/lib/ext2fs/sparse_io.c
+--- a/lib/ext2fs/sparse_io.c
++++ b/lib/ext2fs/sparse_io.c
+@@ -478,5 +478,6 @@
+ static errcode_t sparse_zeroout(io_channel channel, blk64_t blk,
+ 				unsigned long long count)
+ {
+-	return sparse_discard(channel, blk, count);
++	/* Let ext2fs write explicit zero blocks so an OTA cannot skip them. */
++	return EXT2_ET_UNIMPLEMENTED;
+ }

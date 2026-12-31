@@ -63,6 +63,14 @@ init_permissive_patch="$root/patches/los15.1/system_core_init_permissive_user.pa
 if [[ -f "$init_permissive_patch" ]] && ! git -C "$android/system/core" apply --reverse --check "$init_permissive_patch" 2>/dev/null; then
     git -C "$android/system/core" apply "$init_permissive_patch"
 fi
+system_ext4_patch="$root/patches/los15.1/system_extras_argon_ext4.patch"
+if ! git -C "$android/system/extras" apply --reverse --check "$system_ext4_patch" 2>/dev/null; then
+    git -C "$android/system/extras" apply "$system_ext4_patch"
+fi
+sparse_zeroout_patch="$root/patches/los15.1/external_e2fsprogs_sparse_zeroout.patch"
+if ! git -C "$android/external/e2fsprogs" apply --reverse --check "$sparse_zeroout_patch" 2>/dev/null; then
+    git -C "$android/external/e2fsprogs" apply "$sparse_zeroout_patch"
+fi
 install -m 0644 "$root/device/nokia/argon/argon_go.mk" "$android/device/nokia/argon/argon_go.mk"
 install -m 0644 "$root/device/nokia/argon/BoardConfig.mk" "$android/device/nokia/argon/BoardConfig.mk"
 install -m 0644 "$root/device/nokia/argon/manifest.xml" "$android/device/nokia/argon/manifest.xml"

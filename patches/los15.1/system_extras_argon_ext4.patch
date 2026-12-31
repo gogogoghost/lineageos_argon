@@ -1,0 +1,13 @@
+diff --git a/ext4_utils/mkuserimg_mke2fs.sh b/ext4_utils/mkuserimg_mke2fs.sh
+--- a/ext4_utils/mkuserimg_mke2fs.sh
++++ b/ext4_utils/mkuserimg_mke2fs.sh
+@@ -127,3 +127,9 @@
++if [[ $MOUNT_POINT == system || $MOUNT_POINT == /system ]]; then
++  # Argon's 4.9 kernel requires the first inode table to be initialized on remount.
++  MKE2FS_EXTENDED_OPTS+="${MKE2FS_EXTENDED_OPTS:+,}lazy_itable_init=0,nodiscard"
++  MKE2FS_OPTS+=" -e remount-ro"
++fi
++
+ if [[ $MKE2FS_EXTENDED_OPTS ]]; then
+   MKE2FS_OPTS+=" -E $MKE2FS_EXTENDED_OPTS"
+ fi
