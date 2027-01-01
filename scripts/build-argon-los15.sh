@@ -43,6 +43,10 @@ webview_patch="$root/patches/los15.1/external_chromium_webview_extract_jni.patch
 if [[ -f "$webview_patch" ]] && ! git -C "$android/external/chromium-webview/patches" apply --reverse --check "$webview_patch" 2>/dev/null; then
     git -C "$android/external/chromium-webview/patches" apply "$webview_patch"
 fi
+audio_patch="$root/patches/los15.1/frameworks_base_keypad_volume.patch"
+if ! git -C "$android/frameworks/base" apply --reverse --check "$audio_patch" 2>/dev/null; then
+    git -C "$android/frameworks/base" apply "$audio_patch"
+fi
 endcall_patch="$root/patches/los15.1/frameworks_base_endcall_ime.patch"
 if [[ -f "$endcall_patch" ]] && ! git -C "$android/frameworks/base" apply --reverse --check "$endcall_patch" 2>/dev/null; then
     git -C "$android/frameworks/base" apply "$endcall_patch"

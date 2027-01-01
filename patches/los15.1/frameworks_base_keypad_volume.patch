@@ -1,0 +1,17 @@
+diff --git a/services/core/java/com/android/server/audio/AudioService.java b/services/core/java/com/android/server/audio/AudioService.java
+index 570faf4a..41169c7b 100644
+--- a/services/core/java/com/android/server/audio/AudioService.java
++++ b/services/core/java/com/android/server/audio/AudioService.java
+@@ -6679,8 +6679,11 @@ public class AudioService extends IAudioService.Stub
+                     Settings.Secure.LONG_PRESS_TIMEOUT, 500, UserHandle.USER_CURRENT);
+         }
+ 
++        // The non-interactive keypad overlay has no slider to select on the first press.
++        private static final boolean KEYPAD = !SystemProperties.get("ro.keypad.form_factor").isEmpty();
++
+         public boolean suppressAdjustment(int resolvedStream, int flags, boolean isMute) {
+-            if (isMute) {
++            if (isMute || KEYPAD) {
+                 return false;
+             }
+             boolean suppress = false;

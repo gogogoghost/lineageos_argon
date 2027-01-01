@@ -2,6 +2,8 @@
 
 将 **LineageOS 15.1 (Android 8.1 Go)**（品牌定制 **OrangeOS 0.1**）与 **Linux `4.9.112-argon`** 内核移植到 **Nokia 8110 4G (`argon`)**（MSM8905 / Snapdragon 205，双核 Cortex-A7 `armv7-a-neon`，512 MB RAM，240×320 `gc9305` SPI 屏）。
 
+功能机默认单窗口，`ro.vendor.qti.sys.fw.bg_apps_limit=16` 限制后台缓存。构建与实机验收参见共享仓库 `../android_dumb_apps/docs/FEATURE_PHONE_OPTIMIZATION.md`。
+
 ## 目录结构
 
 | 路径 | 说明 |

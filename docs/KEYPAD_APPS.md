@@ -36,17 +36,28 @@ ARGON_KEYPAD_APPS=0 ./scripts/build-argon-los15.sh
 
 ## 应用与特权配置
 
-全部 14 个模块（原生 `SystemUI`、`TrebuchetGo`、`Settings`、`Camera2`、`PackageInstaller` 已 **100% 移除**）：
+全部 15 个模块（原生 `SystemUI`、`TrebuchetGo`、`Settings`、`Camera2`、`PackageInstaller` 已 **100% 移除**）：
 
 - **`/system/priv-app/`（`platform` 签名特权模块）**：
   - `KeypadSystemUI`：透明沉浸式状态栏（`28dp` / `240×21px`，含实时橙色输入法模式胶囊）、事件通知与快捷控制面板（Wi-Fi/蓝牙/手电筒/静音/设置/清通知）、形态感知物理锁屏（`ro.keypad.form_factor=slider|flip|candybar`）、统一电源菜单
   - `KeypadSettings`：无 AOSP 原生跳转的完整设置套件（含 `directBootAware` `FallbackHome`、Wi-Fi 隐藏网络、蓝牙扫描配对/重命名、飞行模式、电池/存储、日期时间/时区/手动设时、「语言与输入法」含多语言 T9 键盘开关、连点 7 次版本号解锁开发者选项、独立 `AppDetailsActivity` 清缓存/清数据与实时权限开关）
+  - `KeypadPush` 提供按需启用的 FCM 和 UnifiedPush 服务。
   - `KeypadInstaller`：基于 `PackageInstaller.Session` 的功能机安装/卸载器，并内置 `GrantPermissionsActivity` 完全接管系统运行时权限弹窗
 - **`/system/app/`**：`KeypadLauncher`、`KeypadBrowser`、`KeypadIME`、`KeypadPhone`、`KeypadContacts`、`KeypadMessages`、`KeypadCalendar`、`KeypadClock`、`KeypadCalculator`、`KeypadFiles`、`KeypadCamera`
   - `KeypadBrowser`（`cc.jaxy.oos.browser`）：双模式功能机浏览器（`99 KB` APK），基于系统内置单进程 **Chromium WebView `138.0.7204.63`** + 虚拟指针/滚屏双模式（`*` 切换、`2/8` 翻页、`1/3` 缩放、`0` 地址栏、内置广告拦截与无图省流）及一键（`5`）极速纯文本阅读模式。
   - `KeypadIME`（`cc.jaxy.oos.ime`）：自研轻量多语言 T9/拼音输入法（`1.1 MB` APK、实测约 `14 MB` PSS），内置中/英/法/德/西/俄/日 7 种离线二进制词典（`ime/scripts/build_dicts.py`）与词频自学习；支持 `#` 短按切语言/长按弹窗选模式、`1` 智能标点、`*` 3×3 标点/符号/彩色 Emoji 面板（配合 `NotoColorEmoji.ttf`）、`BACK` 智能退格，并与状态栏实时同步输入法徽章。
 
-> 从早期 `testkey` 版本的 `KeypadSettings` 升级到 `platform` 签名版本时，需先清除 `/data/app/cc.jaxy.oos.*` 与 `/data/app/com.android.systemui-*` 并刷入完整 `system.img`，不能直接 `adb install -r` 覆盖。
+## 保留数据的签名更新
+
+先核对系统、应用和已安装更新的包名、证书和版本号。同签名时令内置版本号高于已有覆盖包，更新后用 `pm path` 核对实际路径。旧测试密钥与正式密钥不一致时先制定数据迁移方案，避免直接删除应用目录。
+
+~~~sh
+export ARGON_RELEASE_OUT="$PWD/out/argon-los15.1/release-keypad16"
+./scripts/build-argon-release.sh
+./scripts/build-argon-system-ota.sh
+~~~
+
+第一个脚本生成含启动镜像的完整发布包。第二个脚本从同一次发布生成 `orangeos-argon-system-*-signed.zip`，仅适用于启动镜像兼容、system 为 800 MiB 且对应 mmcblk0p29 的 Argon。用自编译 Recovery 安装，等待 `System verified` 和状态 0。校验包含写入数据与置零的块，擦除区的内容不固定。
 
 ## UI 设计与操作规范
 

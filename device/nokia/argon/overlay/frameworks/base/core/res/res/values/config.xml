@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- A single foreground surface on the 240x320 keypad display. -->
+    <bool name="config_supportsMultiWindow">false</bool>
+    <bool name="config_supportsSplitScreenMultiWindow">false</bool>
+    <!-- Leave headroom for foreground and zram allocations. -->
+    <integer name="config_extraFreeKbytesAbsolute">8192</integer>
     <bool name="config_supportLongPressPowerWhenNonInteractive">true</bool>
     <string name="config_powerKeyTorchLedPath" translatable="false">/sys/class/leds/flashlight/brightness</string>
     <bool name="config_lidControlsSleep">true</bool>
